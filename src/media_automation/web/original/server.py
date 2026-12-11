@@ -18,7 +18,8 @@ from .production_order import build_order
 from .generation import generate, BUILD_VERSION, SUNDAY_TYPOGRAPHY_VERSION as UI_SUNDAY_VERSION, FRIDAY_TYPOGRAPHY_VERSION as UI_FRIDAY_VERSION
 from .bulletin_generation import generate_bulletin, LAYOUT_VERSION as UI_BULLETIN_VERSION
 from .notice_files import extract_notice
-from .ppt_preview import preview
+from .ppt_preview import original_preview, preview
+from ..pptx_preview import PreviewConversionError
 from ..streaming_download import send_download
 
 UI = Path(__file__).resolve().parent / 'ui'
@@ -68,9 +69,13 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 self.send_header('Set-Cookie',self.session_cookie)
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
-            self.end_headers()
-            if self.command != 'HEAD':
-                self.wfile.write(data)
+            try:
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                # A cancelled request cannot receive a second error response.
+                self.close_connection = True
 
         def route(self):
             if hosted is not None and self.command == 'GET' and self.path == '/healthz':
@@ -286,18 +291,14 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 try:
                     digest=parse_qs(parsed.query)['digest'][0]
                     path, filename=store.original(digest)
-                    from .ppt_conversion import convert_original
-                    from media_automation.web.pptx_preview import convert_pptx
-                    if Path(filename).suffix.lower()=='.ppt':
-                        try:
-                            path=convert_original(path)
-                        except RuntimeError as error:
-                            # Conversion messages are controlled by our converter and safe to show.
-                            return self.reply(422, {'error':'구형 악보 변환 실패: '+str(error)})
                     if Path(filename).suffix.lower() not in ('.ppt','.pptx'): raise ValueError('PPT 원본을 선택하세요.')
                     cache=Path(store.path).with_suffix('.previews');cache.mkdir(exist_ok=True)
-                    output=cache/(digest+'.pdf')
-                    if not output.is_file():convert_pptx(path,output)
+                    try:
+                        output=original_preview(path,filename,digest,cache)
+                    except PreviewConversionError as error:
+                        return self.reply(503, {'error':str(error)})
+                    except RuntimeError as error:
+                        return self.reply(422, {'error':'구형 악보 변환 실패: '+str(error)})
                     query=parse_qs(parsed.query)
                     from pypdf import PdfReader
                     count=len(PdfReader(output).pages)
@@ -382,6 +383,8 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 try:
                     query=parse_qs(parsed.query)
                     return self.reply(200,preview(store,query.get('id',[''])[0],int(query.get('page',['1'])[0])),'image/png')
+                except PreviewConversionError as error:
+                    return self.reply(503, {'error':str(error)})
                 except ValueError:
                     return self.reply(400,{'error':'파일과 슬라이드 번호를 확인하세요.'})
                 except FileNotFoundError:

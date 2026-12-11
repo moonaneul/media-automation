@@ -26,7 +26,7 @@ def test_existing_zoom_attachment_is_reported_missing_in_person(tmp_path,state):
 
 def test_ui_rejects_incompatible_original_and_missing_title():
     html=Path('src/media_automation/web/original/ui/index.html').read_text()
-    functions=html[html.index('function originalCompatible('):html.index('function assets()')]
+    functions=html[html.index('function originalCompatible('):html.index('function openOneDriveSongSearch(')]
     code="const window={addEventListener(){}};const service='friday';function fridayMode(){return 'in_person';}"+functions+"console.log(JSON.stringify([originalStatus({filename:'song.mp4'},'찬양 1',{}),originalStatus({filename:'song.pptx'},'찬양 1',{}),originalCompatible('song.pptx','찬양 1')]));"
     result=json.loads(subprocess.check_output(['node','-e',code],text=True))
     assert result==['자료 미연결 · 현재 방식에 맞지 않는 파일','원본 보관됨 · 곡 입력 필요',True]

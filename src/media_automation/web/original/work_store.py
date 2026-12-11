@@ -13,6 +13,48 @@ class RevisionConflict(Exception):
         super().__init__('다른 기기에서 변경되었습니다. 최신 내용을 확인하세요.')
 
 
+def _guard_song_attachments(db, day, service, previous, data):
+    """Check saved files in the same transaction as the title change.
+
+    A browser may not yet have received /api/attachments. Only a new upload
+    or an explicit reuse of this exact file for the new title can override
+    the hold in the same save.
+    """
+    data = dict(data)
+    confirmed = data.pop('attachmentConfirmations', {})
+    pending = data.get('pendingAttachments', {})
+    if not isinstance(pending, dict) or not isinstance(confirmed, dict):
+        raise ValueError('찬양 원본 확인 상태를 확인하세요.')
+    pending = dict(pending)
+    mode = data.get('fridayMode', 'zoom')
+    if service == 'friday' and mode != previous.get('fridayMode', 'zoom'):
+        previous = previous.get('fridayModeStates', {}).get(mode, {})
+
+    def identity(work, slot):
+        field = work.get('fields', {}).get(slot, {})
+        if field.get('state') == 'NONE':
+            field = work.get('suspendedFields', {}).get(slot, {})
+        return (field.get('value', ''), work.get('songChoices', {}).get(slot),
+                work.get('songEditions', {}).get(slot))
+
+    rows = db.execute('SELECT slot,digest FROM attachments WHERE day=? AND service=?', (day, service))
+    for slot, digest in rows:
+        if slot.startswith('배경음악') or not any(word in slot for word in ('찬양', '찬송', '특송')):
+            continue
+        old, new = identity(previous, slot), identity(data, slot)
+        changed = old[0] and old != new
+        held = previous.get('pendingAttachments', {}).get(slot) == digest
+        if new[0] and confirmed.get(slot) == {'digest': digest, 'value': new[0]}:
+            pending.pop(slot, None)
+        elif changed or pending.get(slot) == '*' or (held and 'pendingAttachments' not in data):
+            pending[slot] = digest
+    # A wildcard only represents an outstanding lookup in the editor.
+    pending = {slot: value for slot, value in pending.items() if value != '*'}
+    if pending or 'pendingAttachments' in data:
+        data['pendingAttachments'] = pending
+    return data
+
+
 class WorkStore:
     def __init__(self, path):
         self.path = str(path)
@@ -216,14 +258,15 @@ class WorkStore:
             value = field.get('value', '')
             if (field['state'] == 'VALUE' and not value.strip()) or (field['state'] != 'VALUE' and value):
                 raise ValueError('입력값과 상태가 일치하지 않습니다.')
-        payload = json.dumps(data, ensure_ascii=False, allow_nan=False)
-        if len(payload.encode()) > 1024 * 1024:
-            raise ValueError('입력 내용이 너무 큽니다.')
         with self.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             current = self.decode(db.execute('SELECT revision,payload,updated_at FROM works WHERE date=? AND service=?', (day, service)).fetchone())
             if current['revision'] != expected_revision:
                 raise RevisionConflict(current)
+            data = _guard_song_attachments(db, day, service, current['data'], data)
+            payload = json.dumps(data, ensure_ascii=False, allow_nan=False)
+            if len(payload.encode()) > 1024 * 1024:
+                raise ValueError('입력 내용이 너무 큽니다.')
             revision = expected_revision + 1
             updated = datetime.now(timezone.utc).isoformat()
             db.execute('INSERT INTO works VALUES (?,?,?,?,?) ON CONFLICT(date,service) DO UPDATE SET revision=excluded.revision,payload=excluded.payload,updated_at=excluded.updated_at', (day, service, revision, payload, updated))

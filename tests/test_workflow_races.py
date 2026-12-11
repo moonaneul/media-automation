@@ -69,7 +69,10 @@ def test_save_acknowledgment_keeps_newer_input_and_pending_draft(fault):
         if(calls===1&&fault==='edit_during_save'){records[k].fields.title='newer';st.dirty=true;ctx.persistDraft(k);}
         return {ok:true,status:200,json:async()=>({revision:calls+7})}}};
     vm.createContext(ctx);for(const name of ['persistDraft','clearDraft','readDraft','flushShared']){
-      vm.runInContext(html.split('\n').find(x=>x.startsWith('function '+name+'(')||x.startsWith('async function '+name+'(')),ctx);}
+      const start=html.search(new RegExp('^(?:async )?function '+name+'\\(','m'));
+      if(start<0)throw Error('missing function '+name);
+      const fn=html.slice(start).split(/\n(?=(?:async )?function )/)[0];
+      vm.runInContext(fn,ctx);}
     ctx.persistDraft(k);ctx.flushShared(k).then(async()=>{
       if(fault==='none'){if(st.dirty||cache.size)throw Error('saved draft not cleared');}
       else{if(!st.dirty||!cache.size||st.busy)throw Error('pending input lost');

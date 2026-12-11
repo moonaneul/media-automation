@@ -67,7 +67,12 @@ def test_all_service_paths_make_real_ppt_using_official_renderer(tmp_path,servic
     text='\n'.join(shape.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
     assert '연결 시험' in text and '다니엘' in text
     assert '. - 연결 시험' not in text
-    assert not any(item.startswith('추가 말씀:') for item in result['unresolved'])
+    assert not any(
+        item.startswith('추가 말씀:')
+        and item != '추가 말씀:bible_review'
+        for item in result['unresolved']
+    )
+    assert result['visual_review_pending'] is True
     assert '세례' not in text
     assert result['complete'] is False
     with ZipFile(path) as z:

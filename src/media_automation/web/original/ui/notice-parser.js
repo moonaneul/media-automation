@@ -4,6 +4,24 @@ function isPerson(label){return /담당자|인도자|설거지|수요예배 기�
 function cleanPeople(fields){for(const [label,f]of Object.entries(fields))if(isPerson(label)&&f.state==='VALUE')f.value=cleanPerson(f.value);return fields;}
 function cleanLine(value){return String(value).normalize('NFKC').trim().replace(/^[•●○■□◆◇▪▶※*.–—-]+\s*/,'').replace(/^\d+[.)]\s+(?=[가-힣])/,'').trim();}
 function inputField(value,state){value=String(value).trim();if(/^(?:없음|이번\s*주\s*없음|해당\s*없음)$/.test(value))return {state:'NONE',value:''};return {state:state||(value?'VALUE':'NONE'),value};}
+// Match a service heading, never a date embedded in a prayer or an announcement.
+function serviceDate(raw,service,fallback){
+ const heading={
+  wednesday:/^수요\s*예배/,
+  friday:/^금요\s*기도회/,
+  sunday:/^(?:주일\s*(?:오전\s*)?(?:[12]부\s*)?예배|(?:전달[_\s]*)?주보)/
+ }[service];
+ for(const line of raw.split(/\r?\n/)){
+  const title=cleanLine(line).replace(/^[\[【<]\s*/,'');
+  if(!heading?.test(title))continue;
+  // A bare bulletin issue such as "주보 13-39" is not a month and day.
+  if(/^주보\s+\d{1,3}\s*[-–]\s*\d{1,3}\s*호?\s*$/.test(title))continue;
+  const suffix=title.replace(heading,'').replace(/^(?:\s*(?:순서|안내문?|[12]부|오전|Zoom|비대면|대면|\]|】|>))*/i,'');
+  const match=suffix.match(/^\s*[:(]?\s*(?:(\d{4})\s*(?:[./-]|년)\s*)?(\d{1,2})\s*(?:[./-]|월)\s*(\d{1,2})(?!\d)/);
+  if(match)return (match[1]?match[1]+'/':'')+Number(match[2])+'/'+Number(match[3]);
+ }
+ return fallback?fallback.split('/').map(Number).join('/'):null;
+}
 function parseCommon(raw,allowed=[],aliases={},service){
  const fields={},unknown=[],consumed=[];const names=new Map(allowed.map(v=>[v.replace(/\s/g,''),v]));
  for(const [alias,label]of Object.entries({...aliases,'본문':'성경 본문','성경본문':'성경 본문','말씀본문':'성경 본문','말씀 봉독':'성경 본문','성경 봉독':'성경 본문','설교제목':'설교 제목','말씀제목':'설교 제목','설교':'설교 제목','읽을 말씀':'추가 말씀','추가 말씀':'추가 말씀'}))names.set(alias.replace(/\s/g,''),label);
@@ -195,5 +213,5 @@ function parseTableFields(tables,allowed,aliases,service){
  }
  return {fields,unknown,consumed};
 }
-root.NoticeParser={parseCommon,cleanLine,parseFriday,parseWednesday,parseBulletin,parseTableFields,cleanPerson,isPerson,shouldApplyImportedField};if(typeof module!=='undefined')module.exports=root.NoticeParser;
+root.NoticeParser={serviceDate,parseCommon,cleanLine,parseFriday,parseWednesday,parseBulletin,parseTableFields,cleanPerson,isPerson,shouldApplyImportedField};if(typeof module!=='undefined')module.exports=root.NoticeParser;
 })(typeof globalThis!=='undefined'?globalThis:this);

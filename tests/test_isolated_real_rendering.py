@@ -134,6 +134,15 @@ def test_real_ppt_generation_and_rendering_with_synthetic_templates(
         if shape.has_text_frame and shape.text.strip()
     ]
     all_text = "\n".join(texts)
+    from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
+    leader = next(shape for slide in deck.slides for shape in slide.shapes
+                  if shape.has_text_frame and "가상 담당자" in shape.text)
+    assert leader.text_frame.vertical_anchor == MSO_ANCHOR.MIDDLE
+    assert all(p.alignment == PP_ALIGN.CENTER for p in leader.text_frame.paragraphs)
+    if service in ("sunday", "wednesday"):
+        body = next(shape for slide in deck.slides for shape in slide.shapes
+                    if shape.has_text_frame and "개역개정" in shape.text)
+        assert all(p.alignment == PP_ALIGN.LEFT for p in body.text_frame.paragraphs)
     assert SYNTHETIC_TITLE in all_text
     assert "침례" in all_text and "세례" not in all_text
     assert "실제 개역개정 성경 원문이 아닙니다" in re.sub(r"\s+", " ", all_text)
@@ -172,11 +181,24 @@ def test_real_bulletin_generator_and_a4_imposition_with_synthetic_template(
 ):
     # Original bulletin background/font FILES are NOT loaded. The engine gets
     # a new 2-page blank A4 PDF in a temp directory and system test fonts.
-    fonts = Path("/usr/share/fonts/truetype/nanum")
-    regular, bold = fonts / "NanumGothic.ttf", fonts / "NanumGothicBold.ttf"
-    assert regular.is_file() and bold.is_file(), (
-        "Install fonts-nanum for synthetic offline bulletin layout smoke tests"
+    font_candidates = [
+        (
+            Path("/usr/share/fonts/truetype/nanum/NanumGothic.ttf"),
+            Path("/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf"),
+        ),
+        (
+            Path("/System/Library/Fonts/Supplemental/AppleGothic.ttf"),
+            Path("/System/Library/Fonts/Supplemental/AppleGothic.ttf"),
+        ),
+    ]
+    selected = next(
+        ((regular, bold) for regular, bold in font_candidates
+         if regular.is_file() and bold.is_file()),
+        None,
     )
+    if selected is None:
+        pytest.skip("한글 시스템 TTF 글꼴이 없어 합성 렌더링 시험을 건너뜁니다")
+    regular, bold = selected
     assets = isolated_assets / "only-synthetic-bulletin"
     assets.mkdir()
     reference = pymupdf.open()

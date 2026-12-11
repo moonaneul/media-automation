@@ -6,8 +6,28 @@ import threading
 import subprocess
 import shutil
 import os
+import tempfile
 from media_automation.web.pptx_preview import convert_pptx
 LOCK = threading.Lock()
+
+
+def original_preview(path, filename, digest, cache):
+    """Stored originals are named by hash and do not have a file extension."""
+    with LOCK:
+        output = cache / (digest + '.pdf')
+        if output.is_file():
+            return output
+        if Path(filename).suffix.lower() == '.ppt':
+            from .ppt_conversion import convert_original
+            convert_pptx(convert_original(path), output)
+        else:
+            with tempfile.TemporaryDirectory(dir=cache) as directory:
+                source = Path(directory) / 'original.pptx'
+                shutil.copyfile(path, source)
+                if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
+                    raise ValueError('원본 파일이 변경됐습니다.')
+                convert_pptx(source, output)
+        return output
 
 
 def preview(store, identifier, page):

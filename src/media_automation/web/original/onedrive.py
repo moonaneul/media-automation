@@ -514,14 +514,52 @@ class OneDrive:
     @staticmethod
     def _source_match(filename, query):
         """Normalize Korean names and numbered hymns without guessing song titles."""
-        normalize = lambda value: re.sub(r'[^\w]+', '', unicodedata.normalize('NFKC', value).casefold())
-        name, term = normalize(filename), normalize(query)
+        normalize = lambda value: re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', value).casefold())
+        term = normalize(query)
         if not term:
             return False
-        if term in name:
+        number = re.fullmatch(r'(새찬송가|구찬송가|찬송가)?(\d{1,3})(?:장)?', term)
+        if number:
+            stem = unicodedata.normalize('NFKC', Path(filename).stem)
+            if (number[1] == '새찬송가' and '구찬송가' in stem
+                    or number[1] == '구찬송가' and '새찬송가' in stem):
+                return False
+            return bool(re.search(r'(?<!\d)' + number[2] + r'(?!\d)', stem))
+        return term in normalize(filename)
+
+    @staticmethod
+    def _similar_source_title(filename, query):
+        # Manual search only. Do not use fuzzy matches in filename_song or auto-connect.
+        def clean(text):
+            return re.sub(r'[\W_]+', '', unicodedata.normalize('NFKC', text).casefold())
+
+        def one_edit(a, b):
+            if abs(len(a) - len(b)) > 1:
+                return False
+            if len(a) < len(b):
+                a, b = b, a
+            for i, (x, y) in enumerate(zip(a, b)):
+                if x == y:
+                    continue
+                if len(a) != len(b):
+                    return a[i+1:] == b[i:]
+                return (a[i+1:] == b[i+1:] or
+                        a[i:i+2] == b[i:i+2][::-1] and a[i+2:] == b[i+2:])
             return True
-        number = re.fullmatch(r'(?:새찬송가|구찬송가|찬송가)?(\d{1,3})(?:장)?', term)
-        return bool(number and re.search(r'(?<!\d)' + re.escape(number[1]) + r'(?!\d)', name))
+
+        term = clean(query)
+        if len(term) < 2 or any(ch.isdigit() for ch in term):
+            return False
+        stem = unicodedata.normalize('NFKC', Path(filename).stem)
+        stem = re.sub(r'_[a-f0-9]{64}$', '', stem)
+        stem = re.sub(r'^(?:[새구]?찬송가\s*)?\d{1,3}\s*장[\s_.-]*', '', stem)
+        stem = re.sub(r'[\s_.-]*(?:악보|영상|pptx?|mp4|\([^()]*\)|\[[^]]*\])[\s_.-]*$', '', stem, flags=re.I)
+        title = clean(stem)
+        if len(title) < 2 or any(ch.isdigit() for ch in title):
+            return False
+        if max(len(term), len(title)) >= 3 and one_edit(term, title):
+            return True
+        return one_edit(unicodedata.normalize('NFD', term), unicodedata.normalize('NFD', title))
 
     def _remote_archive_within(self, item, folder):
         """Enforce ancestry in the explicitly selected shared drive only."""
@@ -595,6 +633,7 @@ class OneDrive:
             return indexed_files
         # Graph's indexed search may not yet know newly uploaded Korean-named
         # files. Scan ONLY the chosen original folder and its descendants.
+        suggestions = []
         found, pending, visited, total = [], [root], set(), 0
         while pending:
             current = pending.pop()
@@ -613,7 +652,10 @@ class OneDrive:
                     found.append(item)
                     if len(found) == 100:
                         return found
-        return found
+                elif ('file' in item and not found and len(suggestions) < 100
+                      and self._similar_source_title(item.get('name', ''), query)):
+                    suggestions.append(dict(item, suggested=True))
+        return found or suggestions
 
     def _download(self, item):
         if not 0 < item.get('size', 0) <= MAX_FILE or 'file' not in item:
