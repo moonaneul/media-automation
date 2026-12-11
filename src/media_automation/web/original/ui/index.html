@@ -1687,6 +1687,12 @@ if(songField){
  });
 }
 cb.onchange=()=>{record().manualOverrides??={};record().manualOverrides[label]=true;const restored=setFieldAbsent(record(),label,cb.checked);input.value=restored.value||'';if(service==='sunday'&&['성경 본문','설교 제목'].includes(label))record().fields[label==='성경 본문'?'목장 본문':'목장 제목']={...record().fields[label]};input.disabled=cb.checked;if(cb.checked)input.value='';state.textContent=cb.checked?'이번 주 없음':input.value.trim()?'입력됨':service==='sunday'&&['주일 인도자','설교자'].includes(label)?'담임목사 기본값':'미제공';markChanged();updateDiff();updateSongHelp();};const entry=node('div',undefined,'entry-controls');entry.append(input,none);wrap.append(caption,entry,diff,songHelp);
+if(service==='wednesday'&&label==='성경 본문'){
+ const hint=node('p','일부만 봉독할 때는 요 3:1~21 (봉독 1~8절)처럼 입력하세요. 설교 제목 화면에는 전체 범위가 표시됩니다.','hint');
+ hint.id='reading-range-hint';
+ input.setAttribute('aria-describedby',state.id+' '+hint.id);
+ wrap.append(hint);
+}
 if(label==='확정 주보 호수'){
  const hint=node('p','확정된 호수를 13-39와 같은 형식으로 입력하세요.','issue-guidance');
  hint.id='issue-guidance';hint.hidden=true;

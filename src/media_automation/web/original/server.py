@@ -14,7 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from .work_store import WorkStore, RevisionConflict
-from .production_order import build_order
+from .production_order import build_order, wednesday_references
 from .generation import generate, BUILD_VERSION, SUNDAY_TYPOGRAPHY_VERSION as UI_SUNDAY_VERSION, FRIDAY_TYPOGRAPHY_VERSION as UI_FRIDAY_VERSION
 from .bulletin_generation import generate_bulletin, LAYOUT_VERSION as UI_BULLETIN_VERSION
 from .notice_files import extract_notice
@@ -522,8 +522,11 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                                 field=current['data']['fields'].get(slot,{})
                                 if field.get('state')!='VALUE' or not field.get('value'):
                                     raise ValueError()
+                                content = field['value']
+                                if body['service'] == 'wednesday' and slot == '성경 본문':
+                                    _, content = wednesday_references(content)
                                 blocks.append(dict(kind='input',key=slot,state='VALUE',
-                                                   content=field['value']))
+                                                   content=content))
                             if blocks:
                                 candidate=units_for_manual_confirmation(resolve(blocks),matched_labels)
                                 if candidate!=expected:

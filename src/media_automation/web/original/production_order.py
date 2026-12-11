@@ -1,8 +1,34 @@
 """Use explicit weekly values; person metadata must never become standalone slides."""
 import re
 from media_automation.input_text import clean_leading_marks
+
+
+def wednesday_references(value):
+    """Return the sermon reference and the explicitly requested reading range."""
+    from media_automation.bible.json_source import parse_reference
+    value = clean_leading_marks(value)
+    if '봉독' not in value:
+        return value, value
+    match = re.fullmatch(
+        r'(.+?)\s*[(（]\s*봉독\s*(?:은|는)?\s*[:：]?\s*'
+        r'(\d+)\s*절?(?:\s*[~～–—-]\s*(\d+)\s*절?)?\s*[)）]', value)
+    if not match:
+        raise ValueError('봉독 범위를 확인하세요. 예) 요 3:1~21 (봉독 1~8절)')
+    full = match[1].strip().replace('：', ':').replace('—', '~')
+    book, chapter, first, last = parse_reference(full)
+    start, end = int(match[2]), int(match[3] or match[2])
+    if not first <= start <= end <= last:
+        raise ValueError('봉독 범위는 설교 본문 안에서 시작 절부터 끝 절 순으로 입력해 주세요.')
+    reading = f'{book} {chapter}:{start}' + (f'~{end}' if end != start else '')
+    return full, reading
+
+
 def build_order(groups,fields,service=None):
     if not isinstance(groups,list) or not isinstance(fields,dict):raise ValueError('Invalid form order')
+    sermon_reference = fields.get('성경 본문', {})
+    full = clean_leading_marks(sermon_reference['value']) if sermon_reference.get('state') == 'VALUE' else ''
+    if service == 'wednesday':
+        full, reading = wednesday_references(full)
     # Normalize older clients that still send Wednesday ads at the end.
     if service in ('wednesday','sunday'):
         groups=[[name,[label for label in labels if label!='광고 순서']] for name,labels in groups]
@@ -46,8 +72,9 @@ def build_order(groups,fields,service=None):
                 elif label=='2부 봉헌기도 담당자':block['content']='봉헌기도\n'+text
                 elif label in ('교회 소식','광고 순서'):block['content']='교회 소식' if service=='sunday' else '광고'
                 elif label=='설교 제목':
-                    reference=fields.get('성경 본문',{})
-                    block['subtitle']=clean_leading_marks(reference.get('value','')) if reference.get('state')=='VALUE' else ''
+                    block['subtitle']=full
+                elif label=='성경 본문' and service=='wednesday' and state=='VALUE':
+                    block['content']=reading
             order.append(block)
     return order
 

@@ -16,10 +16,11 @@ from test_isolated_real_rendering import isolated_assets
 
 
 @pytest.fixture
-def built(isolated_assets):
+def built(isolated_assets, request):
     store = WorkStore(isolated_assets / "review.db")
     day, service = "2026-10-21", "wednesday"
-    data = {"fields": {"성경 본문": {"state": "VALUE", "value": "요 3:16~17"},
+    reference = getattr(request, "param", "요 3:16~17")
+    data = {"fields": {"성경 본문": {"state": "VALUE", "value": reference},
                        "설교 제목": {"state": "VALUE", "value": "가상 시험 제목"}}}
     revision = store.save(day, service, 0, data)["revision"]
     result = generate(store, dict(date=day, service=service, revision=revision,

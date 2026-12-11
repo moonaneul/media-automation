@@ -22,6 +22,13 @@ function serviceDate(raw,service,fallback){
  }
  return fallback?fallback.split('/').map(Number).join('/'):null;
 }
+// Keep the reading instruction and passage in one editable field so a
+// corrected notice or a manual override can never replace just half of it.
+function wednesdaySermon(line){
+ const pair=line.match(/^(?:설교|말씀\s*봉독|성경\s*봉독|성경\s*본문|설교\s*본문|본문)\s*[:：]\s*([가-힣]+\s*\d+\s*[:：]\s*\d+(?:\s*[~～–—-]\s*\d+)?(?:\s*\([^)]*봉독[^)]*\))?)\s*[/|]\s*(.*)$/);
+ if(!pair)return null;
+ return {passage:pair[1].trim(),title:pair[2].trim()};
+}
 function parseCommon(raw,allowed=[],aliases={},service){
  const fields={},unknown=[],consumed=[];const names=new Map(allowed.map(v=>[v.replace(/\s/g,''),v]));
  for(const [alias,label]of Object.entries({...aliases,'본문':'성경 본문','성경본문':'성경 본문','말씀본문':'성경 본문','말씀 봉독':'성경 본문','성경 봉독':'성경 본문','설교제목':'설교 제목','말씀제목':'설교 제목','설교':'설교 제목','읽을 말씀':'추가 말씀','추가 말씀':'추가 말씀'}))names.set(alias.replace(/\s/g,''),label);
@@ -29,6 +36,8 @@ function parseCommon(raw,allowed=[],aliases={},service){
  const reference=/^([1-3]?[가-힣]+\s*\d+\s*[:：]\s*\d+(?:\s*[~～–—-]\s*(?:\d+\s*[:：]\s*)?\d+)?)\s*(?:\/|\|)\s*(.+)$/;
  const lines=raw.split(/\r?\n/);let waiting=null;
  for(const original of lines){const line=cleanLine(original);if(!line)continue;let m=line.match(/^(.*?)\s*[:：]\s*(.*)$/);let label;
+ const sermon=service==='wednesday'&&wednesdaySermon(line);
+ if(sermon){if(waiting)put(waiting,'');waiting=null;put('성경 본문',sermon.passage);put('설교 제목',sermon.title);consumed.push(original.trim());continue;}
  if(m&&(label=names.get(m[1].replace(/\s/g,'')))){if(waiting)put(waiting,'');const value=m[2].trim();const pair=label==='성경 본문'?value.match(reference):null;if(pair){put(label,pair[1]);put('설교 제목',pair[2]);}else put(label,value);waiting=null;consumed.push(original.trim());continue;}
  const heading=names.get(line.replace(/\s/g,''));if(heading){if(waiting)put(waiting,'');waiting=heading;consumed.push(original.trim());continue;}
  if(waiting){const pair=waiting==='성경 본문'?line.match(reference):null;if(pair){put(waiting,pair[1]);put('설교 제목',pair[2]);}else put(waiting,line);waiting=null;consumed.push(original.trim());continue;}
@@ -68,6 +77,9 @@ function parseWednesday(raw){
  const fields={},unknown=[];const put=(k,v,state)=>fields[k]=inputField(v,state);
  for(const text of raw.split(/\r?\n/)){const line=cleanLine(text);if(!line)continue;if(/^수요\s*예배/.test(line))continue;
  let m=line.match(/^3곡\s*찬양\s*[:：]\s*(.*)$/);if(m){put('찬양 인도자',m[1]);for(let n=1;n<=3;n++)put('시작 찬양 '+n,'','UNSET');continue;}
+ const sermon=wednesdaySermon(line);
+ if(sermon){put('성경 본문',sermon.passage);put('설교 제목',sermon.title);continue;}
+ m=line.match(/^찬송\s*[:：]\s*(.*)$/);if(m){put('추가 찬양',m[1]);continue;}
  m=line.match(/^말씀\s*봉독\s*[:：]\s*(.*?)\s*\/\s*(.*)$/);if(m){put('성경 본문',m[1]);put('설교 제목',m[2]);continue;}
  m=line.match(/^(기도|찬양\s*1곡|읽을\s*말씀|결단\s*찬송|폐회\s*기도)\s*[:：]\s*(.*)$/);if(m){put({'기도':'기도 담당자','찬양 1곡':'추가 찬양','읽을 말씀':'추가 말씀','결단 찬송':'결단 찬송','폐회 기도':'폐회 기도 담당자'}[m[1].replace(/\s+/g,' ').trim()],m[2]);continue;}
  if(line==='광고'){put('광고 순서','포함');continue;}unknown.push(line);
