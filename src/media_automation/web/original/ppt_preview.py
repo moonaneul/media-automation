@@ -8,6 +8,7 @@ import shutil
 import os
 import tempfile
 from media_automation.web.pptx_preview import convert_pptx
+from ..artifact_integrity import expected_digest, file_digest
 LOCK = threading.Lock()
 
 
@@ -37,12 +38,12 @@ def preview(store, identifier, page):
     report=json.loads((directory/(identifier+'.json')).read_text(encoding='utf-8'))
     is_pdf=report.get('format')=='pdf'
     source=directory/(identifier+'.pdf') if is_pdf else ppt
+    digest = file_digest(source, expected_digest(store, source, report))
     if is_pdf:
         from pypdf import PdfReader
         count=len(PdfReader(source).pages)
     else:count=report['slide_count']
     if not isinstance(page,int) or not 1<=page<=count:raise ValueError('페이지 번호를 확인하세요.')
-    digest=hashlib.sha256(source.read_bytes()).hexdigest()
     pdf=source if is_pdf else directory/(identifier+'-'+digest+'.preview.pdf')
     png=directory/(identifier+'-'+digest+f'-mupdf-v1-{page}.png')
     return render_pdf_page(pdf, page, png, ppt if not is_pdf else None)

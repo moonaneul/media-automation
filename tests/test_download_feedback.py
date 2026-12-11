@@ -6,7 +6,8 @@ import pytest
 
 
 @pytest.mark.parametrize('kind,status,expected_format', [
-    ('ppt', 200, 'pptx'), ('pdf', 200, 'pdf'), ('ppt', 404, 'pptx')
+    ('ppt', 200, 'pptx'), ('pdf', 200, 'pdf'), ('ppt', 404, 'pptx'),
+    ('ppt', 409, 'pptx'), ('pdf', 409, 'pdf')
 ])
 def test_download_preflights_then_uses_browser_stream(kind, status, expected_format):
     html = Path('src/media_automation/web/original/ui/index.html').read_text(encoding='utf-8')
@@ -31,6 +32,9 @@ def test_download_preflights_then_uses_browser_stream(kind, status, expected_for
     if status == 200:
         assert result['clicked']
         assert '다운로드를 시작' in result['message']
+    elif status == 409:
+        assert not result['clicked']
+        assert '다시 제작' in result['message']
     else:
         assert not result['clicked']
         assert '파일을 찾지 못했습니다' in result['message']

@@ -27,6 +27,7 @@ from .production_order import build_order, combine_friday_prayers
 from .bible_connection import resolve
 from .bible_review_cache import apply_review_receipts, units_for_manual_confirmation
 from .ppt_conversion import convert_original
+from ..artifact_integrity import record_artifact
 
 BUILD_VERSION = 'official-web-engine-v11-song-attachment-check'
 ROOT = Path(__file__).resolve().parents[4]
@@ -373,7 +374,7 @@ def generate(store, body):
             bible_errors=bible_errors,
             bible_review_digests=bible_review_digests,
             reused_manual_bible=reused_manual_bible)
-        (directory / (identifier + '.json')).write_text(json.dumps(report, ensure_ascii=False),encoding='utf-8')
+        record_artifact(store, path, report, revision=body['revision'])
         return dict(engine_version=BUILD_VERSION, typography_version=SUNDAY_TYPOGRAPHY_VERSION if service in ('sunday', 'wednesday') else FRIDAY_TYPOGRAPHY_VERSION if service == 'friday' else None, file_id=identifier, filename=f"{body['date']}-{service}-검수전.pptx",
             slide_count=len(prs.slides), unresolved=unresolved, complete=False,
             bible_errors=bible_errors,

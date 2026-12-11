@@ -84,3 +84,28 @@ def test_merge_never_chooses_one_conflicting_human_bible_check(tmp_path):
         merge_stores(a.path,b.path,tmp_path/'merged',
                      keep_primary_works=[('2026-10-11','sunday')])
     assert not (tmp_path/'merged').exists()
+
+
+@pytest.mark.parametrize('damaged', [False, True])
+def test_merge_keeps_generated_fingerprint_and_rejects_damaged_active_file(tmp_path, damaged):
+    from pathlib import Path
+    a, b = stores(tmp_path)
+    ident = 'c' * 32
+    digest = hashlib.sha256(b'generated').hexdigest()
+    path = Path(b.path).with_suffix('.generated') / (ident + '.pptx')
+    path.parent.mkdir()
+    path.write_bytes(b'corrupted' if damaged else b'generated')
+    with b.connect() as db:
+        db.execute('INSERT INTO generated_artifacts VALUES (?,?,?)', (ident, 'pptx', digest))
+    b.save('2026-10-09', 'friday', 1, {'outputs': {'ppt': {'fileId': ident, 'generated': True}}})
+    destination = tmp_path / 'merged'
+    options = dict(keep_primary_works=[('2026-10-11', 'sunday')])
+    if damaged:
+        with pytest.raises(ValueError, match='해시'):
+            merge_stores(a.path, b.path, destination, **options)
+        assert not destination.exists()
+    else:
+        output, report = merge_stores(a.path, b.path, destination, **options)
+        assert report['imported']['generated_artifacts'] == 1
+        with sqlite3.connect(output) as db:
+            assert db.execute('SELECT * FROM generated_artifacts').fetchone() == (ident, 'pptx', digest)

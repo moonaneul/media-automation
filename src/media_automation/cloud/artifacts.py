@@ -1,19 +1,14 @@
 """Bounded, verified OneDrive transfers; never replace an existing output."""
-import hashlib
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 import requests
 
 from ..web.original.onedrive import CloudError, valid_id
+from ..web.artifact_integrity import file_digest as digest_file
 
 LIMIT = 512 * 1024 * 1024
 CHUNK = 5 * 1024 * 1024
-
-
-def digest_file(path):
-    with Path(path).open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
 def download_verified(cloud, record, target, purpose='archive'):
@@ -55,13 +50,15 @@ def download_verified(cloud, record, target, purpose='archive'):
     return target
 
 
-def upload_verified(cloud, path, folder, name, purpose='archive', checkpoint=lambda: None):
+def upload_verified(cloud, path, folder, name, purpose='archive', checkpoint=lambda: None, *, expected_sha256=None):
     path = Path(path)
     size = path.stat().st_size
     if not 0 < size <= LIMIT or Path(name).name != name or '\\' in name:
         raise CloudError('업로드 파일명·크기를 확인하세요.')
     checkpoint()
     digest = digest_file(path)
+    if expected_sha256 is not None and digest != expected_sha256:
+        raise CloudError('제작 후 파일 내용이 변경되어 업로드하지 않았습니다. 다시 제작해 주세요.')
     session = cloud.graph('/me/drive/items/' + valid_id(folder['id']) + ':/'
                           + quote(name, safe='') + ':/createUploadSession', method='POST',
                           body={'item': {'@microsoft.graph.conflictBehavior': 'fail', 'name': name}})

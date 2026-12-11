@@ -3,6 +3,7 @@
 No live Supabase account, Secret Manager, OneDrive, Google Cloud Run or
 actual church originals are accessed by any test in this module.
 """
+import hashlib
 import json
 import socket
 from concurrent.futures import ThreadPoolExecutor
@@ -101,7 +102,8 @@ def run_synthetic_worker(tmp_path, *, service="wednesday", output="ppt", fault=N
         path = directory / (file_id + (".pdf" if output == "pdf" else ".pptx"))
         path.write_bytes(b"SYNTHETIC_ARTIFACT_ONLY")
         (directory / (file_id + ".json")).write_text(
-            json.dumps({"unresolved": [], "fields": {}}, ensure_ascii=False),
+            json.dumps({"unresolved": [], "fields": {},
+                        "artifact_sha256": hashlib.sha256(path.read_bytes()).hexdigest()}, ensure_ascii=False),
             encoding="utf-8"
         )
         return {"file_id": file_id, "slide_count": 2 if output == "pdf" else 4}
@@ -116,7 +118,11 @@ def run_synthetic_worker(tmp_path, *, service="wednesday", output="ppt", fault=N
         pdf.write_bytes(b"SYNTHETIC_PREVIEW_ONLY")
         return pdf, {"rendered": True, "visual_review_pending": True}
 
-    def fake_upload(cloud_obj, path, folder, name, checkpoint):
+    def fake_upload(cloud_obj, path, folder, name, checkpoint, *, expected_sha256=None):
+        if not attempted:
+            assert expected_sha256 == hashlib.sha256(b"SYNTHETIC_ARTIFACT_ONLY").hexdigest()
+        else:
+            assert expected_sha256 is None
         checkpoint()
         assert cloud_obj is cloud
         assert folder == {"id": "isolated-" + service + "-" + output}

@@ -8,6 +8,7 @@ from media_automation.bulletin.document import BulletinDocument, BulletinCoverPa
 from media_automation.bulletin.original_design import render_original_bulletin, LAYOUT_VERSION
 from media_automation.bulletin.cover import BulletinCoverStatic
 from media_automation.bulletin.news_page import BulletinNewsStatic
+from ..artifact_integrity import record_artifact
 from .generation import current_input, ROOT, BUILD_VERSION
 
 
@@ -57,7 +58,7 @@ def generate_bulletin(store, body):
         return f.get('value') if f.get('state') == 'VALUE' else None
     with store.connect() as db:
         db.execute('CREATE TABLE IF NOT EXISTS bulletin_settings (id INTEGER PRIMARY KEY, revision INTEGER, payload TEXT)')
-        row = db.execute('SELECT payload FROM bulletin_settings WHERE id=1').fetchone()
+        row = db.execute('SELECT payload,revision FROM bulletin_settings WHERE id=1').fetchone()
     settings = json.loads(row[0]) if row else json.loads(Path(__file__).with_name('bulletin-base-reference.json').read_text(encoding='utf-8'))
     annual, church = settings['annual'], settings['church']
     worship_leader = default_sunday_leader(fields, church)
@@ -106,9 +107,9 @@ def generate_bulletin(store, body):
     try:
         render_original_bulletin(document,file,cover_static=cover,news_static=news,cover_photo=settings.get('cover_photo'))
         report=dict(layout_version=LAYOUT_VERSION,format='pdf',date=body['date'],service='sunday',fields=data.get('fields',{}),effective_fields=fields,unresolved=unresolved,
-            complete=False,visual_review_pending=True,settings=settings,settings_revision=json.loads(row[0]) if row else None,
+            complete=False,visual_review_pending=True,settings=settings,settings_revision=row[1] if row else 0,
             derived_defaults=derived_defaults)
-        (directory/(ident+'.json')).write_text(json.dumps(report,ensure_ascii=False),encoding='utf-8')
+        record_artifact(store, file, report, revision=body['revision'])
         return dict(engine_version=BUILD_VERSION,layout_version=LAYOUT_VERSION,file_id=ident,format='pdf',filename=body['date']+'-주보-검수전.pdf',
             page_count=2,issue_number=value('확정 주보 호수'),unresolved=unresolved,complete=False,visual_review_pending=True)
     except Exception:

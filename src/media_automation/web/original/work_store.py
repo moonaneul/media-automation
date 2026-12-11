@@ -61,6 +61,7 @@ class WorkStore:
         with self.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS works (date TEXT, service TEXT, revision INTEGER NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(date, service))')
 
+            db.execute('CREATE TABLE IF NOT EXISTS generated_artifacts (file_id TEXT PRIMARY KEY, format TEXT NOT NULL, sha256 TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS songs (id TEXT PRIMARY KEY, payload TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS asset_reviews (song_id TEXT, digest TEXT, payload TEXT NOT NULL, PRIMARY KEY(song_id,digest))')
             db.execute('CREATE TABLE IF NOT EXISTS song_assets (song_id TEXT, digest TEXT, filename TEXT, PRIMARY KEY(song_id,digest))')

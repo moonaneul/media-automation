@@ -18,6 +18,8 @@ def test_build_response_stays_with_requested_week(service,kind,phase):
     const handler=html.split('\n').find(x=>x.startsWith("$('simulate-build').onclick="));
     const [service,kind,phase]=process.argv.slice(2);const origin=service+':2026-10-11',other='sunday:2026-10-18';
     const records={[origin]:{fields:{title:'original'},outputs:{ppt:{},pdf:{}}},[other]:{fields:{title:'other week'},outputs:{ppt:{},pdf:{}}}};
+    Object.assign(records[origin].outputs[kind],{fileId:'old',complete:true,reviewedSha256:'previous',
+      reviewedFileId:'old',archiveStatus:'uploaded',cloudVerified:true,cloudItem:{id:'prior'}});
     const elements={};let active=origin,request,saved,tab;const st={revision:7,loaded:true};
     const switchNow=()=>{active=other;ctx.service='sunday';ctx.output=kind==='ppt'?'pdf':'ppt'};
     const ctx={service,output:kind,shared:true,records,structuredClone,
@@ -32,6 +34,8 @@ def test_build_response_stays_with_requested_week(service,kind,phase):
     vm.createContext(ctx);vm.runInContext(handler,ctx);
     elements['simulate-build'].onclick().then(()=>{if(request.service!==service||request.date!=='2026-10-11'||request.output!==kind)throw Error('wrong request');
       if(saved!==origin||records[origin].outputs[kind].fileId!=='test-file')throw Error('wrong saved week');
+      const next=records[origin].outputs[kind];
+      if(next.complete||next.reviewedFileId||next.reviewedSha256||next.cloudItem||next.cloudVerified||next.archiveStatus)throw Error('old approval or archive retained');
       if(records[other].outputs.ppt.fileId||records[other].outputs.pdf.fileId)throw Error('other week contaminated');
       if(phase==='edit'&&(!records[origin].outputs[kind].changed||records[origin].fields.title!=='new input'))throw Error('new input lost');
       console.log('ok');}).catch(e=>{console.error(e);process.exitCode=1});

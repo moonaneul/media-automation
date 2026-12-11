@@ -21,6 +21,7 @@ from .notice_files import extract_notice
 from .ppt_preview import original_preview, preview
 from ..pptx_preview import PreviewConversionError
 from ..streaming_download import send_download
+from ..artifact_integrity import ArtifactChanged, expected_digest, file_digest
 
 UI = Path(__file__).resolve().parent / 'ui'
 
@@ -383,6 +384,8 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 try:
                     query=parse_qs(parsed.query)
                     return self.reply(200,preview(store,query.get('id',[''])[0],int(query.get('page',['1'])[0])),'image/png')
+                except ArtifactChanged as error:
+                    return self.reply(409, {'error': str(error)})
                 except PreviewConversionError as error:
                     return self.reply(503, {'error':str(error)})
                 except ValueError:
@@ -415,7 +418,11 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 if extension not in ('pptx','pdf'):return self.reply(400,{'error':'파일 형식을 확인하세요.'})
                 file=Path(store.path).with_suffix('.generated')/(identifier+'.'+extension)
                 if not file.is_file():return self.reply(404,{'error':'파일을 찾지 못했습니다.'})
-                return send_download(self, file, head_only=self.command=='HEAD')
+                try:
+                    return send_download(self, file, head_only=self.command=='HEAD',
+                                         expected_sha256=expected_digest(store, file))
+                except ArtifactChanged as error:
+                    return self.reply(409, {'error': str(error)})
             if self.command=='POST' and parsed.path=='/api/reopen-ppt-review':
                 # Revoking approval affects this PPT's review status only.
                 # Neither the generated artifact nor past OneDrive uploads
@@ -533,6 +540,10 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                         if kind=='pdf':
                             raise BulletinReviewBlocked('현재 선택한 파일이 최신 주보 PDF가 아닙니다. PDF를 다시 제작해 주세요.')
                         raise ValueError()
+                    artifact = directory / (identifier + ('.pdf' if kind == 'pdf' else '.pptx'))
+                    digest = file_digest(artifact, expected_digest(store, artifact, report))
+                    if o.get('reviewedFileId') == identifier and o.get('reviewedSha256') != digest:
+                        raise ArtifactChanged()
                     # Re-reviewing an already approved file must never
                     # invalidate an existing OneDrive archive record.
                     previous_archive=o.get('archiveStatus')
@@ -540,6 +551,7 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                     new_status=(previous_archive if kind=='ppt' and has_cloud_item
                                 else 'pending_connection')
                     o.update(complete=True,changed=False,archiveStatus=new_status,
+                             reviewedFileId=identifier,reviewedSha256=digest,
                              acknowledgedUnresolved=acknowledged if kind=='ppt' else [],
                              confirmedManualReviews=manual_reviews if kind=='ppt' else [])
                     if kind=='ppt':
@@ -553,7 +565,7 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                             bible_receipts,date=body['date'],
                             service=body['service'],file_id=identifier)
                     return self.reply(200,saved)
-                except BulletinReviewBlocked as exc:
+                except (BulletinReviewBlocked, ArtifactChanged) as exc:
                     return self.reply(409, {'error':str(exc)})
                 except RevisionConflict:
                     return self.reply(409, {'error':'다른 화면에서 예배 입력이나 완료 상태가 변경됐습니다. 최신 상태를 확인해 주세요.'})

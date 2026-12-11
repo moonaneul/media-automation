@@ -67,16 +67,17 @@ def execute(identifier, execution, backend, cloud, render=render_artifact):
             directory = Path(store.path).with_suffix('.generated')
             path = directory / (result['file_id'] + ('.pdf' if output == 'pdf' else '.pptx'))
             checkpoint()
+            report_path = directory / (result['file_id'] + '.json')
+            report = json.loads(report_path.read_text(encoding='utf-8'))
             stage = 'render'
             pdf, verification = render(path, output, result)
             stage = 'upload'
             # Use the same per-service folders as local archived outputs.
             folder = cloud.archive_destination(snapshot['service'], output)
             prefix = snapshot['day'] + '-' + snapshot['service'] + '-' + UUID(identifier).hex
-            artifact = upload_verified(cloud, path, folder, prefix + path.suffix, checkpoint=checkpoint)
+            artifact = upload_verified(cloud, path, folder, prefix + path.suffix, checkpoint=checkpoint,
+                                       expected_sha256=report.get('artifact_sha256'))
             preview = artifact if pdf == path else upload_verified(cloud, pdf, folder, prefix + '.preview.pdf', checkpoint=checkpoint)
-            report_path = directory / (result['file_id'] + '.json')
-            report = json.loads(report_path.read_text())
             report['verification'] = verification
             report['catalog_revision'] = snapshot['catalog_revision']
             report_path.write_text(json.dumps(report, ensure_ascii=False))

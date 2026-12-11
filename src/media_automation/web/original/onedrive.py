@@ -5,6 +5,7 @@ by this application to the two explicitly chosen folders; Graph's delegated
 Files.ReadWrite permission itself is broader than those folders.
 """
 import base64
+import hashlib
 import json
 import os
 import re
@@ -15,6 +16,8 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 import requests
+
+from ..artifact_integrity import ArtifactChanged, check_digest, expected_digest, file_digest
 
 AUTHORITY = 'https://login.microsoftonline.com/consumers'
 GRAPH = 'https://graph.microsoft.com/v1.0'
@@ -932,6 +935,16 @@ class OneDrive:
             raise CloudError('Microsoft가 파일을 반환했지만 선택한 공유폴더 목록에는 없습니다. 보관 완료로 처리하지 않습니다.')
         return item
 
+    def _check_approved_bytes(self, path, output, actual):
+        try:
+            generated = expected_digest(self.store, path)
+            check_digest(actual, generated)
+            if generated is not None or 'reviewedSha256' in output:
+                if output.get('reviewedFileId') != path.stem or output.get('reviewedSha256') != actual:
+                    raise ArtifactChanged()
+        except ArtifactChanged as exc:
+            raise CloudError(str(exc)) from exc
+
     def verify_saved_archive(self, day, service, kind):
         """Check a previously claimed upload; no write or upload is performed."""
         self.store.validate(day,service)
@@ -942,6 +955,13 @@ class OneDrive:
         identifier=output.get('fileId','')
         if not re.fullmatch('[a-f0-9]{32}',identifier) or not output.get('complete'):
             raise CloudError('검수 완료된 결과물이 없습니다.')
+        extension='pdf' if kind=='pdf' else 'pptx'
+        filename=f'{day}_{service}_{kind}_{identifier}.{extension}'
+        stored=Path(self.store.path).with_suffix('.generated')/(identifier+'.'+extension)
+        if not stored.is_file():
+            raise CloudError('서버에서 승인한 완료본 파일을 찾지 못했습니다.')
+        size=stored.stat().st_size
+        self._check_approved_bytes(stored, output, file_digest(stored))
         mode=current.get('fridayMode','zoom') if service=='friday' else None
         folder=self.resolve_archive_output_folder(
             self.archive_destination(service,kind,mode),day,service,kind)
@@ -950,12 +970,6 @@ class OneDrive:
         folder_base='/drives/'+valid_id(folder['drive_id'])+'/items/'+valid_id(folder['id'])
         folder_info=self.graph(folder_base)
         folder_link=self._safe_onedrive_url(folder_info.get('webUrl'))
-        extension='pdf' if kind=='pdf' else 'pptx'
-        filename=f'{day}_{service}_{kind}_{identifier}.{extension}'
-        stored=Path(self.store.path).with_suffix('.generated')/(identifier+'.'+extension)
-        if not stored.is_file():
-            raise CloudError('서버에서 승인한 완료본 파일을 찾지 못했습니다.')
-        size=stored.stat().st_size
         remote=output.get('cloudItem') or {}
         remote_id=remote.get('id')
         if not remote_id:
@@ -1072,6 +1086,12 @@ class OneDrive:
 
     def _archive_once(self, day, service, kind, current, identifier, path):
         extension = 'pdf' if kind == 'pdf' else 'pptx'
+        # Check and send the very same bytes, even when the path is replaced
+        # while a remote folder lookup is in progress.
+        output = current['data']['outputs'][kind]
+        content = path.read_bytes()
+        self._check_approved_bytes(path, output, hashlib.sha256(content).hexdigest())
+        size = len(content)
         self._archive_step('공유폴더 저장 경로 확인 중')
         folder = (self.archive_destination(service, kind, 'in_person')
                   if service == 'friday' and current['data'].get('fridayMode') == 'in_person'
@@ -1080,9 +1100,10 @@ class OneDrive:
         name = f'{day}_{service}_{kind}_{identifier}.{extension}'
         self._archive_step('Microsoft OneDrive 업로드 요청 중',0)
         if folder.get('drive_id'):
-            item = self.upload_file(folder['id'],name,path.read_bytes(),drive_id=folder['drive_id'])
+            item = self.upload_file(folder['id'],name,content,drive_id=folder['drive_id'])
         else:
-            item = self.upload_file(folder['id'],name,path.read_bytes())
+            item = self.upload_file(folder['id'],name,content)
+        del content
         self._archive_step('업로드 응답 수신 · 공유폴더 실제 위치 재검증 중',95)
         if folder.get('drive_id'):
             # Graph upload success may refer to a different location or a
@@ -1094,7 +1115,7 @@ class OneDrive:
             verified=None
             for attempt in range(3):
                 try:
-                    verified=self._find_exact_shared_file(folder,item_id,name,path.stat().st_size)
+                    verified=self._find_exact_shared_file(folder,item_id,name,size)
                     break
                 except CloudError:
                     if attempt<2:

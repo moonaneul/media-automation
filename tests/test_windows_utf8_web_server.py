@@ -44,6 +44,7 @@ def test_original_web_text_files_use_explicit_utf8_not_windows_ansi_default():
         "bulletin_generation.py",
         "ppt_preview.py",
         "bible_connection.py",
+        "../artifact_integrity.py",
     ):
         contents = (ROOT / relative).read_text(encoding="utf-8")
         for line in contents.splitlines():
@@ -54,9 +55,7 @@ def test_original_web_text_files_use_explicit_utf8_not_windows_ansi_default():
     assert "(UI / 'index.html').read_text(encoding='utf-8')" in (
         ROOT / "server.py"
     ).read_text(encoding="utf-8")
-    assert ".write_text(json.dumps(report, ensure_ascii=False),encoding='utf-8')" in (
-        ROOT / "generation.py"
-    ).read_text(encoding="utf-8")
-    assert ".write_text(json.dumps(report,ensure_ascii=False),encoding='utf-8')" in (
-        ROOT / "bulletin_generation.py"
-    ).read_text(encoding="utf-8")
+    for generator in ("generation.py", "bulletin_generation.py"):
+        assert "record_artifact(store," in (ROOT / generator).read_text(encoding="utf-8")
+    writer = (ROOT.parent / "artifact_integrity.py").read_text(encoding="utf-8")
+    assert 'metadata.write_text(json.dumps(report, ensure_ascii=False), encoding="utf-8")' in writer

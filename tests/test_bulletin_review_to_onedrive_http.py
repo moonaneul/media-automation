@@ -3,6 +3,7 @@
 The PDF renderer and OneDrive transport are stubbed; no church files, Microsoft
 credentials, remote changes, or real worship approval is involved.
 """
+import hashlib
 import json
 import threading
 from pathlib import Path
@@ -127,6 +128,19 @@ def test_bulletin_review_http_completes_then_archives_without_touching_ppt(
         assert status == 400, rejected
         assert not uploads
 
+        pdf = Path(store.path).with_suffix(".generated") / (pdf_id + ".pdf")
+        original = pdf.read_bytes()
+        assert report["artifact_sha256"] == hashlib.sha256(original).hexdigest()
+        assert report["settings_revision"] == 1
+        pdf.write_bytes(original.replace(b"local", b"other"))
+        status, rejected = post(base, "/api/complete-bulletin", {
+            "date": day, "service": "sunday", "revision": revision,
+            "file_id": pdf_id, "reviewed": True,
+        })
+        assert status == 409 and "다시 제작" in rejected["error"]
+        assert store.get(day, "sunday")["revision"] == revision
+        pdf.write_bytes(original)
+
         status, reviewed = post(base, "/api/complete-bulletin", {
             "date": day, "service": "sunday", "revision": revision,
             "file_id": pdf_id, "reviewed": True,
@@ -137,6 +151,15 @@ def test_bulletin_review_http_completes_then_archives_without_touching_ppt(
         saved = store.get(day, "sunday")["data"]
         assert saved["outputs"]["pdf"]["complete"] is True
         assert saved["outputs"]["ppt"] == {}
+        assert saved["outputs"]["pdf"]["reviewedSha256"] == report["artifact_sha256"]
+
+        pdf.write_bytes(original.replace(b"local", b"other"))
+        status, rejected = post(base, "/api/onedrive/archive", {
+            "date": day, "service": "sunday", "kind": "pdf",
+        })
+        assert status == 400 and "다시 제작" in rejected["error"]
+        assert not uploads
+        pdf.write_bytes(original)
 
         status, archived = post(base, "/api/onedrive/archive", {
             "date": day, "service": "sunday", "kind": "pdf",

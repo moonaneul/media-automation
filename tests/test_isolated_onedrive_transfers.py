@@ -159,6 +159,17 @@ def test_real_transfer_functions_verify_round_trip_without_account(tmp_path):
     assert source.read_bytes() == b"FAKE PDF BYTES / NOT A CHURCH FILE"
 
 
+def test_changed_file_is_blocked_before_creating_upload_session(tmp_path):
+    cloud = SyntheticGraphDrive()
+    source = _local_file(tmp_path, "synthetic.pptx", b"ORIGINAL")
+    generated = hashlib.sha256(source.read_bytes()).hexdigest()
+    source.write_bytes(b"MODIFIED")
+    with pytest.raises(CloudError, match="다시 제작"):
+        upload_verified(cloud, source, cloud.folder, source.name, expected_sha256=generated)
+    assert not cloud.started
+    assert cloud.put_count == 0
+
+
 def test_duplicate_filename_is_rejected_without_overwriting_existing_object(tmp_path):
     cloud = SyntheticGraphDrive()
     first = _local_file(tmp_path, "same.pptx", b"FIRST VERSION")
