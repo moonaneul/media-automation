@@ -8,7 +8,7 @@ import os
 import pymupdf as pdf
 from media_automation.people import confirmed_titles, format_people
 
-LAYOUT_VERSION = 'original-reference-260920-v8-consistent-weekly-fonts'
+LAYOUT_VERSION = 'original-reference-260920-v11-explicit-weekly-roles'
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -90,6 +90,8 @@ def render_original_bulletin(document, destination, *, cover_static=None, news_s
         slot(0,(224,y-1,308,y+12),dishes,9,align='center',baseline=y+9)
         slot(0,(315,y-1,406,y+12),prayer,9,align='center',baseline=y+9)
     slot(0,(125,516,216,539),w.afternoon_service,9.5,align='center',baseline=531)
+    # The Wednesday sermon row is part of the weekly table, even when empty.
+    slot(0,(330,519,406,537),person(w.wednesday_preacher),9.5,align='center',baseline=531)
     cell=document.cell_group
     slot(0,(450,83,811,105),f'<{cell.scripture} / {cell.title}>' if cell.scripture and cell.title else '',10,align='right',baseline=96)
     for i in range(4):

@@ -18,6 +18,8 @@ def test_build_response_stays_with_requested_week(service,kind,phase):
     const handler=html.split('\n').find(x=>x.startsWith("$('simulate-build').onclick="));
     const [service,kind,phase]=process.argv.slice(2);const origin=service+':2026-10-11',other='sunday:2026-10-18';
     const records={[origin]:{fields:{title:'original'},outputs:{ppt:{},pdf:{}}},[other]:{fields:{title:'other week'},outputs:{ppt:{},pdf:{}}}};
+    Object.assign(records[origin].outputs[kind],{fileId:'old',complete:true,reviewedSha256:'previous',
+      reviewedFileId:'old',archiveStatus:'uploaded',cloudVerified:true,cloudItem:{id:'prior'}});
     const elements={};let active=origin,request,saved,tab;const st={revision:7,loaded:true};
     const switchNow=()=>{active=other;ctx.service='sunday';ctx.output=kind==='ppt'?'pdf':'ppt'};
     const ctx={service,output:kind,shared:true,records,structuredClone,
@@ -32,6 +34,8 @@ def test_build_response_stays_with_requested_week(service,kind,phase):
     vm.createContext(ctx);vm.runInContext(handler,ctx);
     elements['simulate-build'].onclick().then(()=>{if(request.service!==service||request.date!=='2026-10-11'||request.output!==kind)throw Error('wrong request');
       if(saved!==origin||records[origin].outputs[kind].fileId!=='test-file')throw Error('wrong saved week');
+      const next=records[origin].outputs[kind];
+      if(next.complete||next.reviewedFileId||next.reviewedSha256||next.cloudItem||next.cloudVerified||next.archiveStatus)throw Error('old approval or archive retained');
       if(records[other].outputs.ppt.fileId||records[other].outputs.pdf.fileId)throw Error('other week contaminated');
       if(phase==='edit'&&(!records[origin].outputs[kind].changed||records[origin].fields.title!=='new input'))throw Error('new input lost');
       console.log('ok');}).catch(e=>{console.error(e);process.exitCode=1});
@@ -69,7 +73,10 @@ def test_save_acknowledgment_keeps_newer_input_and_pending_draft(fault):
         if(calls===1&&fault==='edit_during_save'){records[k].fields.title='newer';st.dirty=true;ctx.persistDraft(k);}
         return {ok:true,status:200,json:async()=>({revision:calls+7})}}};
     vm.createContext(ctx);for(const name of ['persistDraft','clearDraft','readDraft','flushShared']){
-      vm.runInContext(html.split('\n').find(x=>x.startsWith('function '+name+'(')||x.startsWith('async function '+name+'(')),ctx);}
+      const start=html.search(new RegExp('^(?:async )?function '+name+'\\(','m'));
+      if(start<0)throw Error('missing function '+name);
+      const fn=html.slice(start).split(/\n(?=(?:async )?function )/)[0];
+      vm.runInContext(fn,ctx);}
     ctx.persistDraft(k);ctx.flushShared(k).then(async()=>{
       if(fault==='none'){if(st.dirty||cache.size)throw Error('saved draft not cleared');}
       else{if(!st.dirty||!cache.size||st.busy)throw Error('pending input lost');
@@ -84,11 +91,11 @@ def test_save_acknowledgment_keeps_newer_input_and_pending_draft(fault):
 def test_actual_cloud_module_uses_live_app_bridge_and_preserves_edits(dirty):
     code=r"""
     const fs=require('fs'),vm=require('vm'),dirty=process.argv[1]==='True';
-    const k='wednesday:2026-10-07',records={[k]:{title:'edited'}},st={revision:2,dirty};let sent,persisted=false;
+    const k='wednesday:2026-10-07',records={[k]:{title:'edited',outputs:{ppt:{complete:true}}}},st={revision:2,dirty};let sent,persisted=false;
     const app={key:()=>k,output:'ppt',records,syncState:()=>st,msg:()=>{},render:()=>{},persistDraft:()=>{persisted=true},refreshSongs:async()=>{},songCaption:()=>'',assets:()=>{},page:()=>{}};
     const elements={};const ctx={window:{MediaApp:app},document:{readyState:'loading',addEventListener:()=>{},getElementById:id=>elements[id]??={}},
-      fetch:async(url,options)=>({ok:true,json:async()=>{if(url.endsWith('/status'))return {connected:true,account:{},folders:{source:{},archive:{}},configured:true};
-        sent=JSON.parse(options.body);return {work:{revision:3,data:{title:'server old'}}}}})};
+      fetch:async(url,options)=>({ok:true,json:async()=>{if(url.endsWith('/status'))return {connected:true,account:{},folders:{source:{},archive:{}},shared_archives:{archive_wednesday:{name:'02.수요예배'}},configured:true};
+        sent=JSON.parse(options.body);return {verified:true,item:{id:'uploaded',name:'test.pptx'},work:{revision:3,data:{title:'server old'}}}}})};
     vm.createContext(ctx);const cloud=vm.runInContext(fs.readFileSync('src/media_automation/web/original/ui/onedrive.js','utf8')+';CloudMedia',ctx);
     cloud.archiveCurrent().then(()=>{if(sent.date!=='2026-10-07'||sent.service!=='wednesday')throw Error('wrong target');
       if(records[k].title!==(dirty?'edited':'server old')||persisted!==dirty)throw Error('input overwritten');console.log('ok');}).catch(e=>{console.error(e);process.exitCode=1});

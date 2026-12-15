@@ -6,7 +6,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from lxml import etree as E
 from .sunday_typography import NS, q
 
-VERSION = 'friday-original-layout-readable-centered-v8-prayer-fit'
+VERSION = 'friday-original-layout-readable-centered-v9-leader-center'
 
 def apply_friday_typography(path, mapping, *, zoom):
     path = Path(path)
@@ -38,7 +38,8 @@ def apply_friday_typography(path, mapping, *, zoom):
                 # Reference typography is role-specific, including size and weight.
                 paragraphs = shape.findall('.//a:p', NS)
                 for paragraph_index, paragraph in enumerate(paragraphs):
-                    if not zoom and '기도' in entry['key'] and '개인 기도' not in entry['key']:
+                    if (not zoom and '기도' in entry['key'] and '개인 기도' not in entry['key']
+                            and not entry['key'].endswith('기도 담당자')):
                         ppr = paragraph.find('a:pPr', NS)
                         if ppr is None:
                             ppr = E.Element(q('a:pPr')); paragraph.insert(0, ppr)

@@ -56,7 +56,7 @@ def merge_stores(primary, supplemental, destination_directory, *, keep_primary_w
             new.execute('CREATE TABLE IF NOT EXISTS migration_work_history (source TEXT, day TEXT, service TEXT, revision INTEGER, payload TEXT, updated_at TEXT, PRIMARY KEY(source,day,service))')
             tables = list(old.execute("SELECT name,sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"))
             for table, schema in tables:
-                if table not in {'works','songs','attachments','song_assets','asset_reviews','bulletin_settings'}:
+                if table not in {'works','songs','attachments','song_assets','asset_reviews','bulletin_settings','bible_review_receipts','generated_artifacts'}:
                     raise ValueError('검토되지 않은 저장소 표: '+table)
                 new.execute(schema.replace('CREATE TABLE ', 'CREATE TABLE IF NOT EXISTS ', 1))
                 info = list(old.execute('PRAGMA table_info("'+table+'")'))
@@ -101,12 +101,20 @@ def merge_stores(primary, supplemental, destination_directory, *, keep_primary_w
                 if not file.is_file():raise ValueError('첨부 원본이 없습니다: '+digest)
                 with file.open('rb') as stream:
                     if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:raise ValueError('첨부 파일 해시가 다릅니다.')
+            has_digests = new.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='generated_artifacts'").fetchone()
             for payload, in new.execute('SELECT payload FROM works'):
                 for output in json.loads(payload).get('outputs',{}).values():
                     if output.get('generated') and output.get('fileId'):
                         ident=output['fileId'];fmt=output.get('format','pptx')
-                        if not (result.with_suffix('.generated')/(ident+'.'+fmt)).is_file():
+                        artifact = result.with_suffix('.generated') / (ident+'.'+fmt)
+                        if not artifact.is_file():
                             raise ValueError('제작 산출물이 없습니다: '+ident)
+                        if has_digests:
+                            row = new.execute('SELECT format,sha256 FROM generated_artifacts WHERE file_id=?', (ident,)).fetchone()
+                            if row:
+                                from ..artifact_integrity import file_digest
+                                if row[0] != fmt or file_digest(artifact) != row[1]:
+                                    raise ValueError('제작 산출물 해시가 다릅니다: '+ident)
             if new.execute('PRAGMA integrity_check').fetchone()[0]!='ok':raise ValueError('저장소 무결성 확인 실패')
         (staged/'merge-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
         os.replace(staged,target)

@@ -8,7 +8,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from lxml import etree as E
 import unicodedata
 
-VERSION = 'sunday-gyeonggi-20260125-v6-verse-number'
+VERSION = 'sunday-gyeonggi-20260125-v7-verse-spacing'
 # Explicitly identified in the supplied original, not inferred from a rota.
 from media_automation.people import format_people
 TITLE_FONT = '경기천년제목 Bold'
@@ -129,7 +129,8 @@ def _scripture(root, shapes):
             run=E.SubElement(p,q('a:r'));E.SubElement(run,q('a:rPr'));E.SubElement(run,q('a:t')).text=line
         props=p.find('a:pPr',NS)
         if props is None:props=E.Element(q('a:pPr'));p.insert(0,props)
-        props.set('marL','0');props.set('indent','0');props.set('algn','just')
+        # Lines are already fitted. Justifying soft breaks spreads Korean syllables apart.
+        props.set('marL','0');props.set('indent','0');props.set('algn','l')
         for spacing in list(props.findall('a:lnSpc',NS)):props.remove(spacing)
         spacing=E.Element(q('a:lnSpc'));E.SubElement(spacing,q('a:spcPts'),val=str(round(leading*100)));props.insert(0,spacing)
         _font(p,BIBLE_FONT,size);tx.append(p)

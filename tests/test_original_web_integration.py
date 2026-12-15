@@ -67,7 +67,12 @@ def test_all_service_paths_make_real_ppt_using_official_renderer(tmp_path,servic
     text='\n'.join(shape.text for slide in deck.slides for shape in slide.shapes if shape.has_text_frame)
     assert '연결 시험' in text and '다니엘' in text
     assert '. - 연결 시험' not in text
-    assert not any(item.startswith('추가 말씀:') for item in result['unresolved'])
+    assert not any(
+        item.startswith('추가 말씀:')
+        and item != '추가 말씀:bible_review'
+        for item in result['unresolved']
+    )
+    assert result['visual_review_pending'] is True
     assert '세례' not in text
     assert result['complete'] is False
     with ZipFile(path) as z:
@@ -149,7 +154,7 @@ def test_original_parser_with_structured_table_never_assigns_role_as_person():
 def test_original_ui_guards_dates_existing_fields_and_issue_inference():
     html=(ROOT/'src/media_automation/web/original/ui/index.html').read_text()
     assert 'apply.disabled=dateMismatch' in html
-    assert "c.checked=!old||old.state==='UNSET'" in html
+    assert "c.checked=NoticeParser.shouldApplyImportedField(old,value,record().sourceValues?.[label],record().manualOverrides?.[label])" in html
     assert '전달된 주보 호수:' in html
 
 
