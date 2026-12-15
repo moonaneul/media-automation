@@ -23,11 +23,14 @@ from media_automation.ppt.hyperlinks import remove_presentation_hyperlinks
 from media_automation.ppt.normalization import normalize_layout_ids
 from media_automation.ppt.sunday_typography import apply_sunday_typography, VERSION as SUNDAY_TYPOGRAPHY_VERSION
 from media_automation.ppt.friday_typography import apply_friday_typography, VERSION as FRIDAY_TYPOGRAPHY_VERSION
+from .sunday_check import common_fields, inspect_ppt
 from .production_order import build_order, combine_friday_prayers
 from .bible_connection import resolve
+from .bible_review_cache import apply_review_receipts, units_for_manual_confirmation
 from .ppt_conversion import convert_original
+from ..artifact_integrity import record_artifact
 
-BUILD_VERSION = 'official-web-engine-v8-explicit-original-choice'
+BUILD_VERSION = 'official-web-engine-v11-song-attachment-check'
 ROOT = Path(__file__).resolve().parents[4]
 
 def compatible_original(filename, service, mode, slot):
@@ -48,9 +51,12 @@ def _wrap_prayer_words(text, width=50):
 
 def render_configuration(data):
     """Choices outside fields also affect the produced presentation."""
-    return {key: data.get(key) for key in
+    config = {key: data.get(key) for key in
             ('fridayMode', 'songChoices', 'songEditions', 'assetChoices', 'extraSongs',
              'scriptureIds', 'fridayNoticeGroups', 'noticePrayerGroups', 'prayerTopicIds')}
+    if data.get('pendingAttachments'):
+        config['pendingAttachments'] = data['pendingAttachments']
+    return config
 
 
 def current_input(store, body):
@@ -68,23 +74,50 @@ class OriginalConversionError(Exception):
         super().__init__('구형 PPT 원본 변환에 실패했습니다: '+asset['filename'])
 
 
-def _asset(store, body, block):
-    data = store.get(body['date'], body['service'])['data']
+def _title_key(text):
+    """Use the same exact-title key as SongSearch.normalize in the editor."""
+    return ''.join(ch for ch in unicodedata.normalize('NFKC', text).lower()
+                   if not ch.isspace() and ch != '\ufeff'
+                   and unicodedata.category(ch)[0] not in ('P', 'S'))
+
+
+def _matching_songs(catalog, text, edition, selected):
+    """Resolve identity before checking files. Suggestions are never selections."""
+    query = unicodedata.normalize('NFKC', text).strip()
+    key = _title_key(query)
+    if not key or re.fullmatch(r'[\u1100-\u1112]+', key):
+        return []
+    hymn = re.fullmatch(r'(?:(새찬송가|구찬송가|찬송가)\s*)?([0-9]+)\s*장?', query)
+    if hymn:
+        edition = {'새찬송가':'new', '구찬송가':'old'}.get(hymn[1], edition)
+        if edition not in ('new', 'old'):
+            return []
+        number = hymn[2].lstrip('0')
+        matches = [song for song in catalog if song.get('edition') == edition
+                   and str(song.get('number')) == number]
+    else:
+        matches = [song for song in catalog
+                   if any(_title_key(name) == key for name in (song['title'], *song.get('aliases', [])))]
+    if selected:
+        matches = [song for song in matches if song['id'] == selected]
+    return matches if len(matches) == 1 else []
+
+
+def _asset(store, body, block, *, data=None, attachments=None):
+    if data is None:
+        data = store.get(body['date'], body['service'])['data']
+    if attachments is None:
+        attachments = {a['slot']: a for a in store.attachments(body['date'], body['service'])}
     compatible = lambda a: compatible_original(a['filename'], body['service'], data.get('fridayMode','zoom'), block['key'])
-    attachments = {a['slot']: a for a in store.attachments(body['date'], body['service'])}
     if block['key'] in attachments:
         asset = attachments[block['key']]
+        if data.get('pendingAttachments', {}).get(block['key']) in ('*', asset['digest']):
+            return None
         if not compatible(asset): return None
     else:
-        title = re.sub(r'\s+', '', block.get('content') or '')
-        data = store.get(body['date'], body['service'])['data']
-        selected = data.get('songChoices', {}).get(block['key'])
-        number = re.fullmatch(r'(?:새찬송가|구찬송가)?(\d+)장?', title)
-        edition = data.get('songEditions', {}).get(block['key'])
-        songs = [song for song in store.songs() if
-            (song['id'] == selected if selected else
-             song.get('number') == int(number[1]) and song.get('edition') == edition if number and edition else
-             title in [re.sub(r'\s+', '', v) for v in [song['title'], *song['aliases']]])]
+        songs = _matching_songs(store.songs(), block.get('content') or '',
+                                data.get('songEditions', {}).get(block['key']),
+                                data.get('songChoices', {}).get(block['key']))
         chosen_asset = data.get('assetChoices', {}).get(block['key'])
         if chosen_asset == 'NONE':return None
         assets = [asset for song in songs for asset in song['assets'] if compatible(asset)
@@ -92,6 +125,8 @@ def _asset(store, body, block):
                        if chosen_asset else asset.get('eligible'))]
         if len(assets) != 1: return None
         asset = dict(assets[0], selected_for_service=bool(chosen_asset))
+    ensure_original = getattr(store, 'ensure_original', None)
+    if ensure_original is not None: ensure_original(asset['digest'])
     path = Path(store.path).with_suffix('.files') / asset['digest']
     if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != asset['digest']: return None
     suffix = Path(asset['filename']).suffix.lower()
@@ -115,14 +150,33 @@ def _asset(store, body, block):
 
 def generate(store, body):
     data = current_input(store, body)
+    # Resolve and report exactly the same originals throughout the build.
+    originals = store.attachments(body['date'], body['service'])
+    attachments = {item['slot']: item for item in originals}
     fields = data.get('fields', {})
     for label in ('성경 본문', '설교 제목'):
         if fields.get(label, {}).get('state') != 'VALUE':
             raise ValueError(label + '을 해당 예배 안내로 입력하세요.')
     service = body['service']
+    if service == 'sunday':
+        common_fields(fields)
     zoom = service == 'friday' and data.get('fridayMode', 'zoom') == 'zoom'
     order = build_order(body['groups'], fields, service)
-    bible = resolve(order)
+    bible = apply_review_receipts(store, resolve(order))
+    # Resolving a chapter address does NOT imply its texts exist in the
+    # private Bible JSON. Expose the first missing verse to the reviewer.
+    bible_errors={key:str(value['error']) for key,value in bible.items()
+                  if isinstance(value,dict) and value.get('error')}
+    # Pending units are recorded with source-text fingerprints. A future
+    # reviewer may attest them once, and only unchanged copies get reused.
+    bible_review_digests={
+        key:units_for_manual_confirmation(bible,[key+':bible_review'])
+        for key, entry in bible.items()
+        if entry.get('units') and entry.get('text_review_pending')
+    }
+    reused_manual_bible=[
+        key for key, entry in bible.items() if entry.get('previous_manual_review')
+    ]
     if service == 'friday': order = combine_friday_prayers(order, bible, include_personal=zoom)
     directory = Path(store.path).with_suffix('.generated')
     directory.mkdir(parents=True, exist_ok=True)
@@ -154,13 +208,18 @@ def generate(store, body):
             status = 'rendered'
             if kind == 'blank': add_blank_slide(prs)
             elif kind == 'song':
-                attached = next((a for a in store.attachments(body['date'],service) if a['slot']==key), None)
-                if attached and not compatible_original(attached['filename'], service, data.get('fridayMode','zoom'), key):
+                attached = attachments.get(key)
+                if attached and data.get('pendingAttachments', {}).get(key) in ('*', attached['digest']):
+                    connections[key] = dict(status='title_changed', filename=attached['filename'])
+                elif attached and not compatible_original(attached['filename'], service, data.get('fridayMode','zoom'), key):
                     connections[key] = dict(status='incompatible_format', filename=attached['filename'])
-                try:asset = _asset(store, body, block) if block.get('state') == 'VALUE' else None
+                try:asset = _asset(store, body, block, data=data, attachments=attachments) if block.get('state') == 'VALUE' else None
                 except OriginalConversionError as error:
                     asset=None
-                    connections[key]=dict(error.asset,status='conversion_failed',error=str(error))
+                    cause=error.__cause__
+                    explanation=str(cause) if isinstance(cause, RuntimeError) else '변환 도구 또는 원본 파일을 확인하세요.'
+                    connections[key]=dict(error.asset,status='conversion_failed',
+                                          error=explanation)
                 if asset:
                     source, suffix, metadata = asset
                     if metadata.get('selected_for_service') and not metadata.get('eligible'):
@@ -180,9 +239,13 @@ def generate(store, body):
                                 prs = Presentation(path)
                                 status = 'original_inserted'
                                 connections[key] = dict(metadata, status='connected')
-                            except ValueError:
+                            except ValueError as error:
                                 status = 'missing_song_asset'
-                                connections[key] = dict(metadata, status='canvas_mismatch')
+                                mismatch='화면 크기' in str(error)
+                                connections[key] = dict(metadata,
+                                    status='canvas_mismatch' if mismatch else 'merge_failed',
+                                    error='원본과 예배 PPT의 슬라이드 크기가 달라 삽입하지 않았습니다.' if mismatch
+                                          else '원본 슬라이드 병합을 완료하지 못했습니다.')
                     elif zoom and suffix == '.mp4':
                         slide = add_blank_slide(prs)
                         from media_automation.ppt.video_poster import video_poster
@@ -219,7 +282,7 @@ def generate(store, body):
                 (add_zoom_sermon_title_slide if zoom else add_sermon_title_slide)(prs, block['content'], block.get('subtitle', ''))
             else:
                 text = '교회 소식' if key == '교회 소식' else block['content']
-                if zoom and '기도' in key:
+                if zoom and '기도' in key and not key.endswith('기도 담당자'):
                     from media_automation.ppt.friday_zoom import add_prayer_topics_slide, add_personal_prayer_slide
                     if '개인 기도' in key:
                         lines=text.splitlines()
@@ -274,11 +337,11 @@ def generate(store, body):
             for role, slot, predicate in roles:
                 entries = [entry for entry in mapping if entry['kind'] != 'blank' and predicate(entry)]
                 if not entries: continue
-                asset = _asset(store, body, {'key':slot, 'content':''})
+                asset = _asset(store, body, {'key':slot, 'content':''}, data=data, attachments=attachments)
                 if not asset:
                     music=Path(os.environ.get('MEDIA_FRIDAY_MUSIC',str(ROOT/'assets/private/friday_zoom')))
                     manifest=music/'music.json'
-                    config=json.loads(manifest.read_text()) if manifest.is_file() else {}
+                    config=json.loads(manifest.read_text(encoding='utf-8')) if manifest.is_file() else {}
                     entry=config.get(role,{})
                     source=music/entry.get('filename','missing')
                     if entry.get('confirmed') is True and source.is_file() and source.suffix=='.mp3' and source.parent==music:
@@ -303,14 +366,26 @@ def generate(store, body):
         if service == 'friday' and not reference_applied:
             apply_friday_typography(path, mapping, zoom=zoom)
         normalize_layout_ids(path)
+        current_input(store, body)
+        if store.attachments(body['date'], service) != originals:
+            raise ValueError('제작 중 첨부 파일이 변경됐습니다. 원본을 확인하고 다시 제작하세요.')
         report = dict(build_version=BUILD_VERSION, typography_version=SUNDAY_TYPOGRAPHY_VERSION if service in ('sunday', 'wednesday') else FRIDAY_TYPOGRAPHY_VERSION if service == 'friday' else None, date=body['date'], service=service,
-            fields=fields, attachments=store.attachments(body['date'],service), format='pptx', slide_count=len(prs.slides), mapping=mapping,
+            fields=fields, attachments=originals, format='pptx', slide_count=len(prs.slides), mapping=mapping,
             unresolved=unresolved, connections=connections, complete=False, visual_review_pending=True,
             media_playback_review_pending=zoom, reference_layout_applied=reference_applied, background_music=background_music,
-            render_configuration=render_configuration(data))
-        (directory / (identifier + '.json')).write_text(json.dumps(report, ensure_ascii=False))
+            render_configuration=render_configuration(data),
+            bible_errors=bible_errors,
+            bible_review_digests=bible_review_digests,
+            reused_manual_bible=reused_manual_bible)
+        if service == 'sunday':
+            audit = inspect_ppt(path, report, bible.get('성경 본문', {}))
+            report['sunday_check'] = audit
+            unresolved.extend('PPT 출력 확인 - ' + label for label in audit['errors'])
+        record_artifact(store, path, report, revision=body['revision'])
         return dict(engine_version=BUILD_VERSION, typography_version=SUNDAY_TYPOGRAPHY_VERSION if service in ('sunday', 'wednesday') else FRIDAY_TYPOGRAPHY_VERSION if service == 'friday' else None, file_id=identifier, filename=f"{body['date']}-{service}-검수전.pptx",
-            slide_count=len(prs.slides), unresolved=unresolved, complete=False, visual_review_pending=True)
+            slide_count=len(prs.slides), unresolved=unresolved, complete=False,
+            bible_errors=bible_errors,
+            reused_manual_bible=reused_manual_bible, visual_review_pending=True)
     except Exception:
         path.unlink(missing_ok=True)
         raise

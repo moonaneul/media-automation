@@ -9,37 +9,53 @@ import threading
 from http.cookies import SimpleCookie
 import json
 import mimetypes
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from .work_store import WorkStore, RevisionConflict
-from .production_order import build_order
+from .production_order import build_order, wednesday_references
 from .generation import generate, BUILD_VERSION, SUNDAY_TYPOGRAPHY_VERSION as UI_SUNDAY_VERSION, FRIDAY_TYPOGRAPHY_VERSION as UI_FRIDAY_VERSION
 from .bulletin_generation import generate_bulletin, LAYOUT_VERSION as UI_BULLETIN_VERSION
 from .notice_files import extract_notice
-from .ppt_preview import preview
+from .sunday_check import local_check
+from .ppt_preview import original_preview, preview
+from ..pptx_preview import PreviewConversionError
+from ..streaming_download import send_download
+from ..artifact_integrity import ArtifactChanged, expected_digest, file_digest
 
 UI = Path(__file__).resolve().parent / 'ui'
 
-def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_origin=None):
+
+class BulletinReviewBlocked(ValueError):
+    """Safe and actionable reason for refusing a bulletin's review approval."""
+    pass
+
+def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_origin=None, supabase_auth=None, hosted=None):
     address = ipaddress.ip_address(bind_host)
-    if address.version != 4 or not (address.is_loopback or address.is_private) or address.is_unspecified:
+    if address.version != 4 or not (address.is_loopback or address.is_private) or (address.is_unspecified and hosted is None):
         raise ValueError("이 컴퓨터의 사설 IPv4 주소만 사용할 수 있습니다.")
-    if not address.is_loopback and (not password or len(password) < 12):
+    if not address.is_loopback and not supabase_auth and (not password or len(password) < 12):
         raise ValueError("휴대폰 연결에는 12자 이상의 접속 암호가 필요합니다.")
     if public_origin:
         origin = urlsplit(public_origin)
         if (origin.scheme != 'https' or not origin.hostname or origin.username or origin.password
                 or origin.path or origin.query or origin.fragment or origin.port not in (None,443)):
             raise ValueError('배포 접속 주소는 경로 없는 HTTPS 주소여야 합니다.')
-        if not address.is_loopback or not password or len(password) < 16:
+        if (not address.is_loopback and hosted is None) or (not supabase_auth and (not password or len(password) < 16)):
             raise ValueError('HTTPS 배포는 내부 서버와 16자 이상의 접속 암호가 필요합니다.')
+    if hosted is not None and (not public_origin or not supabase_auth or password):
+        raise ValueError('Hosted runtime requires HTTPS and Supabase login')
     cookie_security = '; Secure' if public_origin else ''
+    from ...cloud.supabase_auth import AccessDenied, AuthUnavailable
+    if supabase_auth and password:
+        raise ValueError("Supabase login and shared password cannot be combined")
     sessions={}
+    access_tokens={}
     auth_lock=threading.Lock()
     production_lock=threading.Lock()
     from .onedrive import OneDrive
-    cloud=OneDrive(store)
+    cloud=hosted.cloud if hosted is not None else OneDrive(store)
     failures=[]
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -55,24 +71,37 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 self.send_header('Set-Cookie',self.session_cookie)
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
-            self.end_headers()
-            self.wfile.write(data)
+            try:
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(data)
+            except (BrokenPipeError, ConnectionResetError):
+                # A cancelled request cannot receive a second error response.
+                self.close_connection = True
 
         def route(self):
+            if hosted is not None and self.command == 'GET' and self.path == '/healthz':
+                return self.reply(200, {'ready': True})
             host = f'{bind_host}:{self.server.server_port}'
             expected_host = urlsplit(public_origin).netloc if public_origin else host
             if not public_origin and bind_host=='127.0.0.1' and self.headers.get('Host')==f'localhost:{self.server.server_port}':
                 expected_host=f'localhost:{self.server.server_port}'
             expected_origin = public_origin or 'http://' + expected_host
             if (self.headers.get('Host') != expected_host or self.headers.get('Origin', expected_origin) != expected_origin
-                    or public_origin and (not ipaddress.ip_address(self.client_address[0]).is_loopback
+                    or public_origin and ((hosted is None and not ipaddress.ip_address(self.client_address[0]).is_loopback)
                                           or self.headers.get('X-Forwarded-Proto') != 'https')):
                 return self.reply(403, {'error':'허용된 접속 주소만 이용할 수 있습니다.'})
+            if hosted is not None and self.command not in ('GET', 'HEAD') and self.headers.get('Origin') != expected_origin:
+                return self.reply(403, {'error':'접속 주소를 확인하세요.'})
             parsed = urlsplit(self.path)
             if self.command == 'GET' and parsed.path in ('/', '/index.html'):
-                html=(UI / 'index.html').read_text()
+                html=(UI / 'index.html').read_text(encoding='utf-8')
                 for marker,version in {'__ENGINE_VERSION__':BUILD_VERSION,'__SUNDAY_VERSION__':UI_SUNDAY_VERSION,'__FRIDAY_VERSION__':UI_FRIDAY_VERSION,'__BULLETIN_VERSION__':UI_BULLETIN_VERSION}.items():html=html.replace(marker,version)
+                if hosted is not None:
+                    html=html.replace('</body>', '<script src="/cloud-runtime.js"></script></body>')
                 return self.reply(200, html.encode(), 'text/html; charset=utf-8')
+            if hosted is not None and self.command == 'GET' and parsed.path == '/cloud-runtime.js':
+                return self.reply(200, Path(hosted.script).read_bytes(), 'text/javascript; charset=utf-8')
             if self.command == 'GET' and parsed.path == '/onedrive.js':
                 return self.reply(200,(UI/'onedrive.js').read_bytes(),'text/javascript; charset=utf-8')
             if self.command == 'GET' and parsed.path == '/bulletin-number.js':
@@ -91,9 +120,30 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
             with auth_lock:
                 for expired in [key for key,value in sessions.items() if value<=now]:
                     sessions.pop(expired,None)
-                authenticated=not password or token in sessions
+                    access_tokens.pop(expired,None)
+                authenticated=(not password and not supabase_auth) or token in sessions
+                access_token=access_tokens.get(token)
+            if hosted is not None:
+                try:
+                    access_token=hosted.sessions.read(token)
+                except AuthUnavailable:
+                    return self.reply(503, {'error':'로그인 상태를 확인하지 못했습니다.'})
+            member=None
+            if supabase_auth:
+                authenticated=False
+                if access_token:
+                    try:
+                        member=supabase_auth.authenticate("Bearer " + access_token)
+                        authenticated=True
+                    except AccessDenied:
+                        with auth_lock:
+                            sessions.pop(token,None)
+                            access_tokens.pop(token,None)
+                    except AuthUnavailable:
+                        if parsed.path != "/api/logout":
+                            return self.reply(503,{"error":"로그인 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요."})
             if self.command == 'GET' and parsed.path == '/api/mode':
-                return self.reply(200, {'shared':True, 'local_only':address.is_loopback,'password_required':bool(password),'authenticated':authenticated})
+                return self.reply(200, {'hosted':hosted is not None, 'shared':True, 'local_only':address.is_loopback,'password_required':bool(password or supabase_auth),'auth_provider':'supabase' if supabase_auth else 'local','authenticated':authenticated})
             if self.command=='POST' and parsed.path=='/api/login':
                 try:
                     if self.headers.get('Content-Type')!='application/json':
@@ -101,9 +151,38 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                     size=int(self.headers.get('Content-Length','-1'))
                     if not 0<size<=4096:
                         raise ValueError()
-                    value=json.loads(self.rfile.read(size)).get('password')
+                    body=json.loads(self.rfile.read(size))
+                    value=body.get('password')
                     if not isinstance(value,str):
                         raise ValueError()
+                    if supabase_auth:
+                        with auth_lock:
+                            failures[:]=[t for t in failures if t>now-60]
+                            if len(failures)>=10:
+                                return self.reply(429,{'error':'잠시 후 다시 시도하세요.'})
+                        try:
+                            access_token=supabase_auth.login(body.get('email'),value)
+                        except AccessDenied:
+                            with auth_lock: failures.append(now)
+                            return self.reply(401,{'error':'이메일·비밀번호 또는 미디어팀 승인 상태를 확인하세요.'})
+                        except AuthUnavailable:
+                            return self.reply(503,{'error':'로그인 서버에 연결하지 못했습니다.'})
+                        if hosted is not None:
+                            try:
+                                member=supabase_auth.authenticate('Bearer ' + access_token)
+                                new_token=hosted.sessions.create(access_token, member)
+                                hosted.sessions.delete(token)
+                            except (AccessDenied, AuthUnavailable):
+                                return self.reply(503, {'error':'로그인 상태 저장에 실패했습니다.'})
+                        else:
+                            new_token=secrets.token_urlsafe(32)
+                        with auth_lock:
+                            sessions.pop(token,None)
+                            access_tokens.pop(token,None)
+                            sessions[new_token]=now+3600
+                            access_tokens[new_token]=access_token
+                        self.session_cookie='media_session='+new_token+'; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600'+cookie_security
+                        return self.reply(200,{'authenticated':True})
                     with auth_lock:
                         failures[:]=[t for t in failures if t>now-60]
                         if len(failures)>=10:
@@ -118,20 +197,32 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 except (ValueError,TypeError,AttributeError):
                     return self.reply(400,{'error':'접속 요청을 확인하세요.'})
             if self.command=='POST' and parsed.path=='/api/logout':
+                if hosted is not None:
+                    try:
+                        hosted.sessions.delete(token)
+                    except AuthUnavailable:
+                        return self.reply(503, {'error':'로그아웃 결과를 확인하지 못했습니다.'})
                 with auth_lock:
                     sessions.pop(token,None)
+                    access_tokens.pop(token,None)
                 self.session_cookie='media_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0'+cookie_security
                 return self.reply(200,{'authenticated':False})
+            if hosted is not None:
+                if not authenticated:
+                    return self.reply(401, {'error':'로그인 후 이용하세요.'})
+                return hosted.handle(self, parsed, access_token, member)
             from .onedrive_http import handle as handle_cloud
             def cloud_session_valid(session_token):
                 with auth_lock:
-                    return not password or sessions.get(session_token,0)>time.time()
+                    return (not password and not supabase_auth) or sessions.get(session_token,0)>time.time()
             if parsed.path.startswith('/api/onedrive/'):
-                with cloud.lock:
-                    if handle_cloud(cloud,self,parsed,expected_origin,authenticated,token,cloud_session_valid):
-                        return
+                # Uploads can run for minutes. Do not hold cloud.lock across
+                # the HTTP response: it blocks status/diagnostics/retry from
+                # other threads. The OneDrive client protects its own state.
+                if handle_cloud(cloud,self,parsed,expected_origin,authenticated,token,cloud_session_valid):
+                    return
             if not authenticated:
-                return self.reply(401,{'error':'공용 비밀번호로 접속하세요.'})
+                return self.reply(401,{'error':'로그인 후 이용하세요.'})
             if parsed.path=='/api/bulletin-settings':
                 try:
                     with store.connect() as db:
@@ -139,7 +230,7 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                         db.execute('BEGIN IMMEDIATE')
                         row=db.execute('SELECT revision,payload FROM bulletin_settings WHERE id=1').fetchone()
                         revision=row[0] if row else 0
-                        data=json.loads(row[1]) if row else json.loads((UI.parent/'bulletin-base-reference.json').read_text())
+                        data=json.loads(row[1]) if row else json.loads((UI.parent/'bulletin-base-reference.json').read_text(encoding='utf-8'))
                         if self.command=='GET':return self.reply(200,{'revision':revision,'data':data})
                         size=int(self.headers.get('Content-Length','-1'))
                         if self.command!='POST' or self.headers.get('Content-Type')!='application/json' or not 0<size<=9*1024*1024:raise ValueError()
@@ -170,7 +261,7 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                             if len(identifier)!=32 or any(c not in '0123456789abcdef' for c in identifier):continue
                             report_path=Path(store.path).with_suffix('.generated')/(identifier+'.json')
                             if not report_path.is_file():continue
-                            report=json.loads(report_path.read_text())
+                            report=json.loads(report_path.read_text(encoding='utf-8'))
                             if report.get('settings')==data:continue
                             output['changed']=True
                             db.execute("UPDATE works SET revision=?,payload=? WHERE date=? AND service='sunday'",(work_revision+1,json.dumps(work,ensure_ascii=False),day))
@@ -202,13 +293,14 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 try:
                     digest=parse_qs(parsed.query)['digest'][0]
                     path, filename=store.original(digest)
-                    from .ppt_conversion import convert_original
-                    from media_automation.web.pptx_preview import convert_pptx
-                    if Path(filename).suffix.lower()=='.ppt': path=convert_original(path)
                     if Path(filename).suffix.lower() not in ('.ppt','.pptx'): raise ValueError('PPT 원본을 선택하세요.')
                     cache=Path(store.path).with_suffix('.previews');cache.mkdir(exist_ok=True)
-                    output=cache/(digest+'.pdf')
-                    if not output.is_file():convert_pptx(path,output)
+                    try:
+                        output=original_preview(path,filename,digest,cache)
+                    except PreviewConversionError as error:
+                        return self.reply(503, {'error':str(error)})
+                    except RuntimeError as error:
+                        return self.reply(422, {'error':'구형 악보 변환 실패: '+str(error)})
                     query=parse_qs(parsed.query)
                     from pypdf import PdfReader
                     count=len(PdfReader(output).pages)
@@ -293,12 +385,23 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 try:
                     query=parse_qs(parsed.query)
                     return self.reply(200,preview(store,query.get('id',[''])[0],int(query.get('page',['1'])[0])),'image/png')
+                except ArtifactChanged as error:
+                    return self.reply(409, {'error': str(error)})
+                except PreviewConversionError as error:
+                    return self.reply(503, {'error':str(error)})
                 except ValueError:
                     return self.reply(400,{'error':'파일과 슬라이드 번호를 확인하세요.'})
                 except FileNotFoundError:
                     return self.reply(404,{'error':'PPT 파일을 찾지 못했습니다.'})
                 except Exception:
                     return self.reply(503,{'error':'이 슬라이드의 미리보기를 만들지 못했습니다. PPT를 내려받아 확인하세요.'})
+            if self.command=='GET' and parsed.path=='/api/sunday-crosscheck':
+                try:
+                    return self.reply(200, local_check(store, parse_qs(parsed.query)))
+                except ArtifactChanged as exc:
+                    return self.reply(409, {'error': str(exc)})
+                except (KeyError, ValueError, OSError, TypeError, AttributeError):
+                    return self.reply(400, {'error':'같은 날짜의 주일 PPT와 주보 파일을 확인하세요.'})
             if self.command=='GET' and parsed.path=='/api/generated-report':
                 identifier=parse_qs(parsed.query).get('id',[''])[0]
                 if len(identifier)!=32 or any(c not in '0123456789abcdef' for c in identifier):
@@ -307,15 +410,15 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 report=directory/(identifier+'.json')
                 if not report.is_file() or not (directory/(identifier+'.pptx')).is_file():
                     return self.reply(404,{'error':'PPT 제작 결과를 찾지 못했습니다.'})
-                data=json.loads(report.read_text())
+                data=json.loads(report.read_text(encoding='utf-8'))
                 return self.reply(200,{'slide_count':data['slide_count'],'mapping':[
                     {key:item.get(key) for key in ('key','kind','start','end','status')}
                     for item in data.get('mapping',[])], 'unresolved':data.get('unresolved',[]),
-                    'fields':data.get('fields',{}), 'date':data.get('date'),
+                    'fields':data.get('fields',{}), 'bible_errors':data.get('bible_errors',{}), 'date':data.get('date'),
                     'service':data.get('service'), 'connections':data.get('connections',[]),
                     'background_music':data.get('background_music',[]),
                     'complete':False, 'visual_review_pending':True})
-            if self.command=='GET' and parsed.path=='/api/generated':
+            if self.command in ('GET', 'HEAD') and parsed.path=='/api/generated':
                 identifier=parse_qs(parsed.query).get('id',[''])[0]
                 if len(identifier)!=32 or any(c not in '0123456789abcdef' for c in identifier):
                     return self.reply(400,{'error':'파일을 확인하세요.'})
@@ -323,7 +426,43 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 if extension not in ('pptx','pdf'):return self.reply(400,{'error':'파일 형식을 확인하세요.'})
                 file=Path(store.path).with_suffix('.generated')/(identifier+'.'+extension)
                 if not file.is_file():return self.reply(404,{'error':'파일을 찾지 못했습니다.'})
-                return self.reply(200,file.read_bytes(),'application/pdf' if extension=='pdf' else 'application/vnd.openxmlformats-officedocument.presentationml.presentation')
+                try:
+                    return send_download(self, file, head_only=self.command=='HEAD',
+                                         expected_sha256=expected_digest(store, file))
+                except ArtifactChanged as error:
+                    return self.reply(409, {'error': str(error)})
+            if self.command=='POST' and parsed.path=='/api/reopen-ppt-review':
+                # Revoking approval affects this PPT's review status only.
+                # Neither the generated artifact nor past OneDrive uploads
+                # are ever deleted, moved or marked as missing.
+                try:
+                    size=int(self.headers.get('Content-Length','-1'))
+                    if self.headers.get('Content-Type')!='application/json' or not 0<size<=8192:
+                        raise ValueError()
+                    body=json.loads(self.rfile.read(size))
+                    if body.get('confirmed') is not True:
+                        raise ValueError()
+                    identifier=body.get('file_id','')
+                    if not isinstance(identifier,str) or len(identifier)!=32 or any(
+                            ch not in '0123456789abcdef' for ch in identifier):
+                        raise ValueError()
+                    if body.get('service') not in ('sunday','wednesday','friday'):
+                        raise ValueError()
+                    current=store.get(body['date'],body['service'])
+                    ppt=current['data'].get('outputs',{}).get('ppt',{})
+                    if (ppt.get('fileId')!=identifier or not ppt.get('complete')
+                            or ppt.get('changed')):
+                        return self.reply(409,{'error':'해당 PPT의 완료 기록이 변경되었습니다. 최신 상태를 확인하세요.'})
+                    ppt['complete']=False
+                    ppt['reviewRevokedAt']=datetime.now(timezone.utc).isoformat(timespec='seconds')
+                    # Keep cloudItem, cloudVerified, archiveStatus and prior
+                    # manual review audit; re-approval must be explicit.
+                    saved=store.save(body['date'],body['service'],body['revision'],current['data'])
+                    return self.reply(200,saved)
+                except RevisionConflict:
+                    return self.reply(409,{'error':'다른 화면에서 검수 기록이 변경됐습니다. 새로고침 후 확인하세요.'})
+                except Exception:
+                    return self.reply(400,{'error':'현재 파일과 검수 완료 기록을 확인한 뒤 다시 시도하세요.'})
             if self.command=='POST' and parsed.path in ('/api/complete-bulletin','/api/complete'):
                 try:
                     size=int(self.headers.get('Content-Length','-1'))
@@ -333,33 +472,114 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                     identifier=body['file_id']
                     if len(identifier)!=32 or any(c not in '0123456789abcdef' for c in identifier):raise ValueError()
                     directory=Path(store.path).with_suffix('.generated')
-                    report=json.loads((directory/(identifier+'.json')).read_text())
+                    report=json.loads((directory/(identifier+'.json')).read_text(encoding='utf-8'))
                     current=store.get(body['date'],body['service'])
-                    if report.get('date')!=body['date'] or report.get('service')!=body['service'] or report['unresolved'] or report['fields']!=current['data']['fields']:raise ValueError()
+                    if report.get('date')!=body['date'] or report.get('service')!=body['service']:raise ValueError()
+                    if report['fields']!=current['data']['fields']:
+                        if report.get('format')=='pdf':
+                            raise BulletinReviewBlocked('주보 PDF를 만든 뒤 입력이 변경되었습니다. PDF를 다시 제작해 확인하세요.')
+                        raise ValueError()
+                    bible_receipts={}
                     if report.get('format')=='pdf':
+                        if report.get('unresolved'):
+                            labels=', '.join(str(name) for name in report['unresolved'][:25])
+                            raise BulletinReviewBlocked('주보 PDF 미확정 항목: '+labels+' · 내용을 확정하고 PDF를 다시 제작해 주세요.')
                         from media_automation.bulletin.original_design import LAYOUT_VERSION
-                        if report.get('layout_version')!=LAYOUT_VERSION or not (directory/(identifier+'.pdf')).is_file():raise ValueError()
+                        if report.get('layout_version')!=LAYOUT_VERSION:
+                            raise BulletinReviewBlocked('주보 PDF 제작 코드가 갱신되었습니다. 최신 코드로 PDF를 다시 제작해 주세요.')
+                        if not (directory/(identifier+'.pdf')).is_file():
+                            raise BulletinReviewBlocked('생성된 주보 PDF 파일이 없습니다. PDF를 다시 제작해 주세요.')
                         with store.connect() as db:
                             row=db.execute('SELECT payload FROM bulletin_settings WHERE id=1').fetchone()
-                        settings=json.loads(row[0]) if row else json.loads((UI.parent/'bulletin-base-reference.json').read_text())
-                        if report.get('settings')!=settings:raise ValueError()
+                        settings=json.loads(row[0]) if row else json.loads((UI.parent/'bulletin-base-reference.json').read_text(encoding='utf-8'))
+                        if report.get('settings')!=settings:
+                            raise BulletinReviewBlocked('주보 기본 설정이 PDF 제작 후 변경되었습니다. PDF를 다시 제작해 주세요.')
                     else:
+                        unresolved=report.get('unresolved',[])
+                        if not isinstance(unresolved,list) or any(not isinstance(x,str) for x in unresolved):raise ValueError()
+                        acknowledged=[x for x in unresolved if x.endswith((':score_asset', ':audio_asset', ':original_review', ':bible_review'))]
+                        manual_reviews=[x for x in acknowledged if x.endswith((':original_review', ':bible_review'))]
+                        if (len(acknowledged)!=len(unresolved) or body.get('acknowledged_unresolved',[])!=acknowledged
+                                or body.get('confirmed_manual_reviews',[])!=manual_reviews):raise ValueError()
                         from .generation import render_configuration, _asset, SUNDAY_TYPOGRAPHY_VERSION, FRIDAY_TYPOGRAPHY_VERSION
                         if body['service'] in ('sunday','wednesday') and report.get('typography_version')!=SUNDAY_TYPOGRAPHY_VERSION:raise ValueError()
                         if body['service']=='friday' and report.get('typography_version')!=FRIDAY_TYPOGRAPHY_VERSION:raise ValueError()
                         if report.get('render_configuration')!=render_configuration(current['data']):raise ValueError()
                         if report.get('attachments')!=store.attachments(body['date'],body['service']):raise ValueError()
                         if not (directory/(identifier+'.pptx')).is_file():raise ValueError()
+                        # Only a freshly generated PPT with source digests
+                        # can seed reusable manual review receipts. Historic
+                        # complete=True records cannot be promoted silently.
+                        pending=report.get('bible_review_digests',{})
+                        if pending:
+                            if not isinstance(pending,dict):raise ValueError()
+                            from .bible_connection import resolve
+                            from .bible_review_cache import units_for_manual_confirmation
+                            labels=[name for name in manual_reviews if name.endswith(':bible_review')]
+                            blocks=[]
+                            matched_labels=[]
+                            expected={}
+                            for label in labels:
+                                slot=label[:-len(':bible_review')]
+                                stored=pending.get(slot)
+                                if stored is None:
+                                    continue # supporting-prayer verse: no exact source receipt
+                                if not isinstance(stored,dict):raise ValueError()
+                                expected.update(stored)
+                                matched_labels.append(label)
+                                field=current['data']['fields'].get(slot,{})
+                                if field.get('state')!='VALUE' or not field.get('value'):
+                                    raise ValueError()
+                                content = field['value']
+                                if body['service'] == 'wednesday' and slot == '성경 본문':
+                                    _, content = wednesday_references(content)
+                                blocks.append(dict(kind='input',key=slot,state='VALUE',
+                                                   content=content))
+                            if blocks:
+                                candidate=units_for_manual_confirmation(resolve(blocks),matched_labels)
+                                if candidate!=expected:
+                                    raise BulletinReviewBlocked(
+                                        '검수할 성경 본문이 PPT 제작 시 사용한 원문과 달라졌습니다. 정확한 자료로 다시 제작하세요.')
+                                bible_receipts=candidate
                         for slot, connected in report.get('connections',{}).items():
                             if connected.get('status')!='connected':continue
                             text=current['data']['fields'].get(slot,{}).get('value','')
                             selected=_asset(store,body,{'key':slot,'content':text})
                             if not selected or selected[2]['digest']!=connected['digest']:raise ValueError()
                     data=current['data'];kind='pdf' if report['format']=='pdf' else 'ppt';o=data['outputs'][kind]
-                    if o.get('fileId')!=identifier or o.get('changed'):raise ValueError()
-                    o.update(complete=True,changed=False,archiveStatus='pending_connection')
+                    if o.get('fileId')!=identifier or o.get('changed'):
+                        if kind=='pdf':
+                            raise BulletinReviewBlocked('현재 선택한 파일이 최신 주보 PDF가 아닙니다. PDF를 다시 제작해 주세요.')
+                        raise ValueError()
+                    artifact = directory / (identifier + ('.pdf' if kind == 'pdf' else '.pptx'))
+                    digest = file_digest(artifact, expected_digest(store, artifact, report))
+                    if o.get('reviewedFileId') == identifier and o.get('reviewedSha256') != digest:
+                        raise ArtifactChanged()
+                    # Re-reviewing an already approved file must never
+                    # invalidate an existing OneDrive archive record.
+                    previous_archive=o.get('archiveStatus')
+                    has_cloud_item=bool(o.get('cloudItem'))
+                    new_status=(previous_archive if kind=='ppt' and has_cloud_item
+                                else 'pending_connection')
+                    o.update(complete=True,changed=False,archiveStatus=new_status,
+                             reviewedFileId=identifier,reviewedSha256=digest,
+                             acknowledgedUnresolved=acknowledged if kind=='ppt' else [],
+                             confirmedManualReviews=manual_reviews if kind=='ppt' else [])
+                    if kind=='ppt':
+                        o['reviewedAt']=datetime.now(timezone.utc).isoformat(timespec='seconds')
+                        o.pop('reviewRevokedAt',None)
                     saved=store.save(body['date'],body['service'],body['revision'],data)
+                    if kind=='ppt' and bible_receipts:
+                        # A human explicitly checked all verses at approval.
+                        # Store exact hashes, not copyrighted verse text.
+                        store.record_bible_review_receipts(
+                            bible_receipts,date=body['date'],
+                            service=body['service'],file_id=identifier)
                     return self.reply(200,saved)
+                except (BulletinReviewBlocked, ArtifactChanged) as exc:
+                    return self.reply(409, {'error':str(exc)})
+                except RevisionConflict:
+                    return self.reply(409, {'error':'다른 화면에서 예배 입력이나 완료 상태가 변경됐습니다. 최신 상태를 확인해 주세요.'})
                 except Exception:return self.reply(400,{'error':'최신 제작 파일과 입력·자료 변경을 확인하고 다시 검수하세요.'})
             if self.command=='POST' and parsed.path=='/api/build':
                 output_label = 'PPT'
@@ -416,6 +636,7 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                 self.reply(500, {'error':'공동 저장에 실패했습니다.'})
 
         do_GET = route
+        do_HEAD = route
         do_PUT = route
         do_POST = route
     return ThreadingHTTPServer((bind_host,port), Handler)

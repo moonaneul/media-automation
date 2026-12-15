@@ -96,3 +96,88 @@ def test_libreoffice_preview_rejects_missing_korean_font(monkeypatch, tmp_path):
     output=tmp_path/'preview.pdf'
     with pytest.raises(ValueError, match='한글 글꼴'):pptx_preview.convert_pptx(source,output)
     assert not output.exists()
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_blocked_mac_preview_never_reuses_partial_pdf(tmp_path, monkeypatch, success):
+    source = tmp_path / 'slides.pptx'
+    output = tmp_path / 'slides.pdf'
+    _pptx(source)
+    original = source.read_bytes()
+    monkeypatch.setattr(pptx_preview, 'availability', lambda: ('powerpoint', 'installed'))
+    monkeypatch.setattr(pptx_preview, '_libreoffice_binary', lambda: 'soffice')
+    calls = []
+
+    def render(command, **kwargs):
+        calls.append(command[0])
+        if command[0] == 'osascript':
+            Path(command[-1]).write_bytes(b'partial' * 100)
+            raise subprocess.CalledProcessError(1, command)
+        pdf = Path(command[command.index('--outdir') + 1]) / 'presentation.pdf'
+        assert not pdf.exists()
+        if not success:
+            raise subprocess.CalledProcessError(1, command)
+        doc = canvas.Canvas(str(pdf))
+        for _ in range(2):
+            doc.drawString(12, 15, 'preview')
+            doc.showPage()
+        doc.save()
+
+    monkeypatch.setattr(pptx_preview.subprocess, 'run', render)
+    if success:
+        assert pptx_preview.convert_pptx(source, output) == 'libreoffice'
+        assert output.read_bytes().startswith(b'%PDF')
+    else:
+        with pytest.raises(pptx_preview.PreviewConversionError, match='LibreOffice'):
+            pptx_preview.convert_pptx(source, output)
+        assert not output.exists()
+    assert calls == ['osascript', 'soffice']
+    assert original == source.read_bytes()
+
+
+def test_first_preview_of_hash_named_original_uses_copy_and_cache(tmp_path, monkeypatch):
+    from media_automation.web.original import ppt_preview
+    from media_automation.web.original.work_store import WorkStore
+    _mock_office(monkeypatch, 2)
+    deck = tmp_path / "original.pptx"
+    _pptx(deck)
+    store = WorkStore(tmp_path / "work.db")
+    file = store.attach("2026-12-09", "wednesday", "시작 찬양 1", deck.name, deck.read_bytes())
+    digest = file["digest"]
+    path, name = store.original(digest)
+    assert not path.suffix
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    rendered = ppt_preview.original_preview(path, name, digest, cache)
+    assert rendered.read_bytes().startswith(b"%PDF")
+    assert path.read_bytes() == deck.read_bytes()
+    monkeypatch.setattr(ppt_preview, "convert_pptx", lambda *args: pytest.fail("unexpected conversion"))
+    assert ppt_preview.original_preview(path, name, digest, cache) == rendered
+    assert list(cache.iterdir()) == [rendered]
+
+
+def test_repeated_korean_fallback_glyph_is_not_a_valid_preview(tmp_path, monkeypatch):
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
+    monkeypatch.setattr(pptx_preview, 'availability', lambda: ('libreoffice', 'ready'))
+    monkeypatch.setattr(pptx_preview, '_libreoffice_binary', lambda: 'mock-soffice')
+
+    def fake_run(command, **kwargs):
+        pdfmetrics.registerFont(UnicodeCIDFont("HYSMyeongJo-Medium"))
+        out = Path(command[command.index('--outdir') + 1]) / 'presentation.pdf'
+        doc = canvas.Canvas(str(out))
+        doc.setFont("HYSMyeongJo-Medium", 15)
+        doc.drawString(20, 20, "기기기기")
+        doc.showPage()
+        doc.save()
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(pptx_preview.subprocess, 'run', fake_run)
+    source = tmp_path / 'source.pptx'
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[6])
+    slide.shapes.add_textbox(0, 0, 1000000, 1000000).text = '기도 제목'
+    deck.save(source)
+    with pytest.raises(pptx_preview.PreviewConversionError, match='한글 글꼴'):
+        pptx_preview.convert_pptx(source, tmp_path / 'preview.pdf')
+    assert not (tmp_path / 'preview.pdf').exists()

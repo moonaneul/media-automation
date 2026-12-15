@@ -11,7 +11,7 @@ from pptx.oxml.ns import qn
 from pptx.oxml.xmlchemy import OxmlElement
 from .slide_merge import OpenXmlSlideMerger
 
-VERSION='friday-original-layout-readable-centered-v8-prayer-fit'
+VERSION='friday-original-layout-readable-centered-v9-leader-center'
 
 
 def replace_paragraph(paragraph, text):
@@ -149,6 +149,9 @@ def apply_reference_layout(path, mapping, date, directory):
         for page in range(entry['start'],entry['end']+1):
             if not original.slides[page-1].shapes:targets[page]=('blank',entry)
         key=entry['key']
+        # A standalone leader announcement is not a numbered prayer topic.
+        if key.endswith('기도 담당자'):
+            continue
         role='bible' if entry['status']=='bible_inserted' else 'sermon' if key=='설교 제목' else 'personal' if '개인 기도' in key else 'community-prayer' if '공동체' in key else 'word-prayer' if '말씀 관련' in key else 'prayer' if '기도' in key else None
         if role:
             for page in range(entry['start'],entry['end']+1):targets[page]=(role,entry)

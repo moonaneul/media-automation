@@ -48,6 +48,7 @@ class BulletinWorshipPage:
     next_week_wednesday_prayer: str | None = None
 
     afternoon_service: str | None = None
+    wednesday_preacher: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
