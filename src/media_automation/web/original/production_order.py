@@ -47,7 +47,7 @@ def build_order(groups,fields,service=None):
             if label=='설교 제목' and not after_sermon:
                 after_sermon=True;prayer_number=0
             if service=='sunday' and label=='교회 소식':continue
-            if label.startswith('1부') or label in ('주일 인도자','찬양 인도자','2부 찬양 인도자','폐회 기도 담당자','전달 주보 찬양 목록','전달 섬김표 원문','표지 변경 사항'):continue
+            if label.startswith('1부') or label in ('주일 인도자','수요예배 말씀 담당자','찬양 인도자','2부 찬양 인도자','폐회 기도 담당자','전달 주보 찬양 목록','전달 섬김표 원문','표지 변경 사항'):continue
             f={'state':'VALUE','value':'광고' if service=='wednesday' else '교회 소식'} if label=='광고 순서' and service in ('wednesday','sunday') else fields.get(label,{'state':'UNSET','value':''});state=f.get('state');text=f.get('value','')
             if isinstance(text,str):text=re.sub(r'_x000[bB]_','\n',text).replace('\v','\n')
             if state not in ('VALUE','NONE','UNSET') or not isinstance(text,str):raise ValueError('Invalid input state')

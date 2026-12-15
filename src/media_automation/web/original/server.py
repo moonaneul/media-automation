@@ -18,6 +18,7 @@ from .production_order import build_order, wednesday_references
 from .generation import generate, BUILD_VERSION, SUNDAY_TYPOGRAPHY_VERSION as UI_SUNDAY_VERSION, FRIDAY_TYPOGRAPHY_VERSION as UI_FRIDAY_VERSION
 from .bulletin_generation import generate_bulletin, LAYOUT_VERSION as UI_BULLETIN_VERSION
 from .notice_files import extract_notice
+from .sunday_check import local_check
 from .ppt_preview import original_preview, preview
 from ..pptx_preview import PreviewConversionError
 from ..streaming_download import send_download
@@ -394,6 +395,13 @@ def make_server(store, port=0, password=None, bind_host="127.0.0.1", public_orig
                     return self.reply(404,{'error':'PPT 파일을 찾지 못했습니다.'})
                 except Exception:
                     return self.reply(503,{'error':'이 슬라이드의 미리보기를 만들지 못했습니다. PPT를 내려받아 확인하세요.'})
+            if self.command=='GET' and parsed.path=='/api/sunday-crosscheck':
+                try:
+                    return self.reply(200, local_check(store, parse_qs(parsed.query)))
+                except ArtifactChanged as exc:
+                    return self.reply(409, {'error': str(exc)})
+                except (KeyError, ValueError, OSError, TypeError, AttributeError):
+                    return self.reply(400, {'error':'같은 날짜의 주일 PPT와 주보 파일을 확인하세요.'})
             if self.command=='GET' and parsed.path=='/api/generated-report':
                 identifier=parse_qs(parsed.query).get('id',[''])[0]
                 if len(identifier)!=32 or any(c not in '0123456789abcdef' for c in identifier):

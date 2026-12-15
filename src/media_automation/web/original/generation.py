@@ -23,6 +23,7 @@ from media_automation.ppt.hyperlinks import remove_presentation_hyperlinks
 from media_automation.ppt.normalization import normalize_layout_ids
 from media_automation.ppt.sunday_typography import apply_sunday_typography, VERSION as SUNDAY_TYPOGRAPHY_VERSION
 from media_automation.ppt.friday_typography import apply_friday_typography, VERSION as FRIDAY_TYPOGRAPHY_VERSION
+from .sunday_check import common_fields, inspect_ppt
 from .production_order import build_order, combine_friday_prayers
 from .bible_connection import resolve
 from .bible_review_cache import apply_review_receipts, units_for_manual_confirmation
@@ -157,6 +158,8 @@ def generate(store, body):
         if fields.get(label, {}).get('state') != 'VALUE':
             raise ValueError(label + '을 해당 예배 안내로 입력하세요.')
     service = body['service']
+    if service == 'sunday':
+        common_fields(fields)
     zoom = service == 'friday' and data.get('fridayMode', 'zoom') == 'zoom'
     order = build_order(body['groups'], fields, service)
     bible = apply_review_receipts(store, resolve(order))
@@ -374,6 +377,10 @@ def generate(store, body):
             bible_errors=bible_errors,
             bible_review_digests=bible_review_digests,
             reused_manual_bible=reused_manual_bible)
+        if service == 'sunday':
+            audit = inspect_ppt(path, report, bible.get('성경 본문', {}))
+            report['sunday_check'] = audit
+            unresolved.extend('PPT 출력 확인 - ' + label for label in audit['errors'])
         record_artifact(store, path, report, revision=body['revision'])
         return dict(engine_version=BUILD_VERSION, typography_version=SUNDAY_TYPOGRAPHY_VERSION if service in ('sunday', 'wednesday') else FRIDAY_TYPOGRAPHY_VERSION if service == 'friday' else None, file_id=identifier, filename=f"{body['date']}-{service}-검수전.pptx",
             slide_count=len(prs.slides), unresolved=unresolved, complete=False,

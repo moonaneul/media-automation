@@ -118,6 +118,20 @@ class Hosted:
                 if result['status'] != 'succeeded':
                     result['result'] = {'error': (result.get('result') or {}).get('error')} if result['status'] == 'failed' else None
                 return reply(200, result)
+            if path == '/api/sunday-crosscheck' and method == 'GET':
+                from ..web.original.sunday_check import compare
+                reports = []
+                with tempfile.TemporaryDirectory(prefix='sunday-check-') as folder:
+                    for kind in ('ppt', 'pdf'):
+                        job = client.artifact_job(query[kind][0])
+                        result = job['result']
+                        target = Path(folder) / (kind + '.json')
+                        download_verified(self.cloud, result['report'], target)
+                        report = json.loads(target.read_text(encoding='utf-8'))
+                        if report.get('artifact_sha256') != result['artifact']['digest']:
+                            raise ValueError('제작 파일과 검수 기록이 다릅니다.')
+                        reports.append(report)
+                return reply(200, compare(query['date'][0], *reports))
             if path in ('/api/generated', '/api/generated-report', '/api/ppt-preview', '/api/pdf-preview'):
                 job = client.artifact_job(query['id'][0])
                 result = job['result']

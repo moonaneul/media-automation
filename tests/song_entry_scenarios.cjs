@@ -170,9 +170,11 @@ await check('다음 주로 이동해도 이전 주 곡과 첨부가 넘어오지
  all('#dash-cards button')[0].click();await wait(90);
  assert.equal(inp(l).value,'미등록 테스트 곡');assert(field(l).textContent.includes('원본 첨부됨'));
 });
-await check('주보 기본 담당자와 이번 주 없음 건너뛰기, 한글 입력 중 Enter 무시',async()=>{
+await check('주일 인도자 입력으로 이동하고 이번 주 없음 건너뛰기, 한글 입력 중 Enter 무시',async()=>{
  await open(3);const issue='확정 주보 호수';field('1부 찬양 인도자').querySelector('input[type=checkbox]').click();
- type(issue,'13-49');keydown('Enter',true);assert.equal(focusedLabel(),issue);keydown('Enter');assert.equal(focusedLabel(),'2부 찬양 인도자');
+ type(issue,'13-49');keydown('Enter',true);assert.equal(focusedLabel(),issue);keydown('Enter');assert.equal(focusedLabel(),'주일 인도자');
+ type('주일 인도자','예시');keydown('Enter');assert.equal(focusedLabel(),'2부 찬양 인도자');
+ type('주일 인도자','');
  type('2부 찬양 인도자','테스트');field('2부 찬양 인도자').querySelector('.next-empty').click();assert.equal(focusedLabel(),'별도 찬송');
  const multi=one('#form-groups textarea');multi.focus();keydown('Enter');assert.equal(d.activeElement,multi);
 });
@@ -308,6 +310,43 @@ await check('내용이 있는 추가 말씀 삭제 취소 시 원문 유지',()=
  let asked=0;const original=w.confirm;w.confirm=()=>{asked++;return false};
  try{one('[aria-label="추가 말씀 1 삭제"]').click()}finally{w.confirm=original}
  assert.equal(asked,1);assert.equal(rec().fields['추가 말씀 1'].value,'요 3:16');
+});
+await check('주보 혼합 찬양 목록과 미확정 담당자',async()=>{
+ await open(3);
+ for(const role of ['주일 인도자','설교자','수요예배 말씀 담당자']){
+  assert.equal(inp(role).value,'');
+  assert.equal(field(role).querySelector('.field-state').textContent,'미제공');
+ }
+ reviewNotice('찬양 : 337, 430장, 주님 말씀하시면\\n<목장 말씀 나누기>');
+ const rows=all('#parse-review input[data-label]');
+ for(const [label,value] of [['별도 찬송','337장'],['봉헌 찬송','430장'],['결단 찬송','주님 말씀하시면']]){
+  const cb=rows.find(el=>el.dataset.label===label);
+  assert(cb.closest('label').textContent.includes(value));
+ }
+ closeNotice();
+});
+await check('주일 결과에서 두 파일 대조, 오류 재시도, 이전 응답 무시',async()=>{
+ await open(3);
+ const prev=structuredClone(rec().outputs),real=w.fetch;
+ Object.assign(rec().outputs.pdf,{fileId:'b'.repeat(32),layoutVersion:'__BULLETIN_VERSION__',changed:false,generated:true});
+ Object.assign(rec().outputs.ppt,{fileId:'a'.repeat(32),engineVersion:'__ENGINE_VERSION__',typographyVersion:'__SUNDAY_VERSION__',changed:false,generated:true});
+ const panel=one('#sunday-crosscheck'),result=()=>one('[data-tab=result]').click();
+ let next=()=>json({error:'파일 확인'},409);
+ w.fetch=(url,...rest)=>String(url).startsWith('/api/sunday-crosscheck?')?next():real(url,...rest);
+ try{
+  result();await wait(20);
+  assert(panel.textContent.includes('파일 확인'));
+  next=()=>json({status:'mismatch',errors:['설교 제목 입력값'],pending:['특송 미제공']});
+  panel.querySelector('button').click();await wait(20);
+  assert(panel.textContent.includes('설교 제목 입력값'));assert(panel.textContent.includes('특송 미제공'));
+  let finish;
+  next=()=>new Promise(resolve=>finish=resolve);
+  result();rec().outputs.pdf.changed=true;result();
+  finish(json({status:'matched',errors:[],pending:[]}));await wait(30);
+  assert(panel.textContent.includes('다시 제작'));
+ }finally{
+  w.fetch=real;rec().outputs=prev;one('[data-tab=content]').click();
+ }
 });
 await check('주일 PPT와 주보를 목록 없이 왕복하고 잘못 쓴 호수 안내',async()=>{
  await open(2);const k=app.key();type('설교 제목','공통 제목');type('성경 본문','요 3:16');

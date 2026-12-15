@@ -60,8 +60,9 @@ def test_bulletin_review_http_completes_then_archives_without_touching_ppt(
         "확정 주보 호수": field("13-42"),
         "성경 본문": field("마 16:13~18"),
         "설교 제목": field("교회가 소중한 이유"),
-        # 주일 인도자와 설교자는 둘 다 교회 기본 설정의 담임목사.
-        # 추가 필드를 저장하지 않아도 완결된 주보가 생성되어야 한다.
+        "주일 인도자": field("주일 인도"),
+        "설교자": field("초청 목사"),
+        "수요예배 말씀 담당자": absent(),
         **{f"질문 {i}": field(f"확인된 질문 {i}") for i in range(1, 5)},
     })
     work = {"fields": fields, "outputs": {"ppt": {}, "pdf": {}}}
@@ -80,6 +81,7 @@ def test_bulletin_review_http_completes_then_archives_without_touching_ppt(
         path.write_bytes(b"%PDF-1.4\nlocal synthetic bulletin only\n%%EOF\n")
 
     monkeypatch.setattr(bulletin, "render_original_bulletin", render)
+    monkeypatch.setattr(bulletin, "inspect_pdf", lambda *_: {"errors": []})
 
     uploads = {}
     monkeypatch.setattr(
@@ -111,9 +113,8 @@ def test_bulletin_review_http_completes_then_archives_without_touching_ppt(
         report=json.loads(
             (Path(store.path).with_suffix(".generated")/(pdf_id+".json")).read_text()
         )
-        assert report["derived_defaults"] == {
-            "주일 인도자": "이은철 목사", "설교자": "이은철 목사"
-        }
+        assert report["derived_defaults"] == {}
+        assert report["effective_fields"]["설교자"] == fields["설교자"]
         work = store.get(day, "sunday")["data"]
         work["outputs"]["pdf"] = {
             "fileId": pdf_id, "generated": True,
@@ -175,7 +176,7 @@ def test_bulletin_review_http_completes_then_archives_without_touching_ppt(
         thread.join(timeout=5)
 
 
-def test_bulletin_review_uses_church_preacher_without_extra_weekly_input(tmp_path, monkeypatch):
+def test_bulletin_review_requires_explicit_preacher(tmp_path, monkeypatch):
     store=WorkStore(tmp_path / "review.db")
     data={"fields":{"성경 본문":field("마 16:13~18"),"설교 제목":field("교회가 소중한 이유")}}
     revision=store.save("2026-10-18","sunday",0,data)["revision"]
@@ -186,7 +187,7 @@ def test_bulletin_review_uses_church_preacher_without_extra_weekly_input(tmp_pat
     result=bulletin.generate_bulletin(
         store,{"date":"2026-10-18","service":"sunday","revision":revision}
     )
-    assert "설교자" not in result["unresolved"]
+    assert "설교자" in result["unresolved"]
     assert result["complete"] is False
 
 

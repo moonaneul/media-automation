@@ -1,6 +1,6 @@
 (function(root){
 function cleanPerson(value){return String(value).split(/[,，\n]+/).map(v=>v.trim().replace(/\s*(?:형제|자매|목사|사모|집사|장로|권사)(?:님)?\s*$/,'').trim()).filter(Boolean).join(', ');}
-function isPerson(label){return /담당자|인도자|설거지|수요예배 기도|(?:1부|2부) (?:기도|봉헌기도)$/.test(label);}
+function isPerson(label){return label!=='수요예배 말씀 담당자'&&/담당자|인도자|설거지|수요예배 기도|(?:1부|2부) (?:기도|봉헌기도)$/.test(label);}
 function cleanPeople(fields){for(const [label,f]of Object.entries(fields))if(isPerson(label)&&f.state==='VALUE')f.value=cleanPerson(f.value);return fields;}
 function cleanLine(value){return String(value).normalize('NFKC').trim().replace(/^[•●○■□◆◇▪▶※*.–—-]+\s*/,'').replace(/^\d+[.)]\s+(?=[가-힣])/,'').trim();}
 function inputField(value,state){value=String(value).trim();if(/^(?:없음|이번\s*주\s*없음|해당\s*없음)$/.test(value))return {state:'NONE',value:''};return {state:state||(value?'VALUE':'NONE'),value};}
@@ -135,6 +135,7 @@ function parseBulletinCore(raw){
  if(section==='목장'){m=line.match(/^<(.+?)\s*\/\s*(.+)>$/);if(m){put('목장 본문',m[1]);put('목장 제목',m[2]);continue;}m=line.match(/^(\d+)\.\s*(.*)$/);if(m){put('질문 '+m[1],m[2]);continue;}unknown.push(line);continue;}
  if(section&&/^[<〈《＜\[【]/.test(line)){finish();unknown.push(line);continue;}if(section){body.push(line);continue;}
  m=line.match(/^(?:cf\)\s*)?오후\s*예배\s*[:：]\s*(.*)$/);if(m){put('오후예배',m[1]);continue;}
+ m=line.match(/^수요\s*예배\s*(?:말씀|설교)\s*담당자\s*[:：]\s*(.*)$/);if(m){put('수요예배 말씀 담당자',m[1]);continue;}
  m=line.match(/^찬양\s*[:：]\s*(.*)$/);if(m){put('전달 주보 찬양 목록',m[1]);continue;}
  if(/^예배\/섬김[:：]?$/.test(heading)){let table=[];while(i+1<lines.length&&!lines[i+1].startsWith('*')&&!lines[i+1].startsWith('<')&&!/^주\s*일\s*오\s*전/.test(lines[i+1]))table.push(lines[++i]);put('전달 섬김표 원문',table.join('\n'));const recognized=parseFlattenedServing(table);if(recognized)Object.assign(fields,recognized);else unknown.push('섬김표 형식이 일치하지 않아 담당자를 임의 배정하지 않았습니다. 원본 표를 확인하세요.');continue;}
  m=line.match(/^\*설교\s*중\s*읽을\s*말씀\s*[☞:：–—-]?\s*(.*)$/);if(m){put('추가 말씀',m[1]);continue;}
@@ -201,8 +202,22 @@ function parseBulletin(raw,tables){
  // A table heading is never a person's name, even when flattened cells shift.
  for(const [label,f]of Object.entries(result.fields))if(isPerson(label)&&/^(?:설거지|기도|봉헌기도|수요예배기도|1부|2부|이번주|다음주|구분)$/.test(normalize(f.value))){delete result.fields[label];result.unknown.push(label+': 표 제목이 인식되어 자동 반영하지 않았습니다. 원본 담당자를 확인하세요.');}
  result.songList=result.fields['전달 주보 찬양 목록']?.value||'';
- const hymns=result.songList.match(/^\s*(\d+)\s*(?:장)?\s*[,，]\s*(\d+)\s*(?:장)?\s*[,，]\s*(\d+)\s*장?\s*$/);
- if(hymns)for(const [i,label]of ['별도 찬송','봉헌 찬송','결단 찬송'].entries())if(!result.fields[label])result.fields[label]={state:'VALUE',value:hymns[i+1]+'장'};
+ // Only use the transfer bulletin's three-slot convention when the
+ // first two entries are hymn numbers. A free-form list needs review.
+ if(result.songList){
+  const parts=result.songList.split(/[,，]/).map(v=>v.trim());
+  const number=v=>v?.match(/^(?:새?찬송가\s*)?([1-9]\d{0,2})\s*장?$/)?.[1];
+  const title=parts[2]||'';
+  const named=/^[가-힣A-Za-z]/.test(title)&&!/[;；/|、:：]|\d+\s*장|^(?:미정|없음|미확정|확인 필요|미제공)$/.test(title);
+  result.songListMapped=parts.length===3&&!!number(parts[0])&&!!number(parts[1])&&(!!number(title)||named);
+  if(result.songListMapped){
+   for(const [i,label]of ['별도 찬송','봉헌 찬송','결단 찬송'].entries()){
+    const value=number(parts[i])?number(parts[i])+'장':parts[i];
+    if(!result.fields[label])result.fields[label]={state:'VALUE',value};
+    else if(normalize(result.fields[label].value)!==normalize(value))result.unknown.push(label+' 순서와 찬양 목록이 달라 예배 순서의 값을 유지했습니다.');
+   }
+  }else result.unknown.push('찬양 목록의 순서를 확인할 수 없어 자동 배정하지 않았습니다.');
+ }
  for(const [source,target]of [['목장 본문','성경 본문'],['목장 제목','설교 제목']])if(result.fields[source]){if(!result.fields[target])result.fields[target]={...result.fields[source]};else if(result.fields[target].value!==result.fields[source].value)result.unknown.push(target+': 예배와 목장 값이 다릅니다. 원문을 확인하세요.');}
  delete result.fields['전달 주보 찬양 목록'];cleanPeople(result.fields);return result;
 }

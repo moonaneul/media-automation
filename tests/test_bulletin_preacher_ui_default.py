@@ -1,15 +1,25 @@
-"""Sunday bulletin UI should explain fixed church pastor defaults without saving weekly people."""
+"""A missing weekly role stays empty in the editor and progress counters."""
 from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
 
 UI = Path(__file__).resolve().parents[1] / "src/media_automation/web/original/ui/index.html"
 
 
-def test_sunday_preacher_and_leader_use_confirmed_church_setting_labels():
-    source=UI.read_text(encoding="utf-8")
-    assert "['주일 인도자','설교자'].includes(label)" in source
-    assert "기본적으로 교회 설정의 담임목사를 설교자로 표기합니다." in source
-    assert "기본: 담임목사 · 다른 설교자일 때만 입력" in source
-    assert "담임목사 기본값" in source
-    assert "기본값 사용" not in source or "교회 기본값" in source
-    # Never write the default pastor to current-week fields just by rendering.
-    assert 'record().fields["설교자"]=value' not in source
+@pytest.mark.skipif(not shutil.which("node"), reason="requires node")
+def test_weekly_role_progress():
+    source = UI.read_text(encoding="utf-8")
+    assert "담임목사 기본값" not in source
+    assert "이번 주에 확인한 이름과 직분" in source
+    code = source[source.index("function inputStatus("):source.index("function nextEmptyField(")]
+    subprocess.run(["node", "-e", code + """
+const assert=require('node:assert/strict'), service='sunday';
+for(const role of ['주일 인도자','설교자','수요예배 말씀 담당자']){
+ assert.equal(inputStatus(role),'empty');
+ assert.equal(inputStatus(role,{state:'UNSET'}),'empty');
+ assert.equal(inputStatus(role,{state:'NONE'}),'none');
+ assert.equal(inputStatus(role,{state:'VALUE',value:'이름'}),'done');
+}
+"""], check=True)

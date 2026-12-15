@@ -553,6 +553,11 @@ aside.nav button[data-page][hidden]{display:none!important}
 #asset-list .compact-asset-help{padding:10px 20px;color:#71717a;font-size:12px;border-top:1px solid #ededee}
 .compact-detail{font-size:12px;color:#62626a;margin:4px 0}.compact-detail>summary{cursor:pointer;color:#62626a;font-weight:500}.compact-detail p{margin:5px 0;line-height:1.5}
 .compact-result-checks{display:grid;gap:4px;margin-top:7px;min-width:0}.compact-issue-list{margin:6px 0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+#sunday-crosscheck{margin:10px 0;padding:10px 14px;border-radius:7px;background:#f5f6f7;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
+#sunday-crosscheck[data-status="matched"]{background:#eef7ef;color:#225133}
+#sunday-crosscheck[data-status="pending"]{background:#fff8ed;color:#774717}
+#sunday-crosscheck[data-status="mismatch"]{background:#fff1f2;color:#8e2636}
+#sunday-crosscheck summary{cursor:pointer}
 .compact-pdf-blockers{padding:10px 12px;border-left:3px solid #b48436;background:#fffaf0;border-radius:5px;margin:10px 0}.compact-pdf-blockers p{margin:5px 0 0}.compact-issue-detail{margin:0;font-size:13px;line-height:1.5;color:#a32b35;overflow-wrap:anywhere}
 #message.compact-feedback:not(:empty){border:0;border-left:3px solid #71717a;background:#f6f6f7;border-radius:5px;padding:9px 12px;color:#3f3f46;font-size:13px;line-height:1.55;overflow-wrap:anywhere}
 #message.compact-feedback.feedback-error:not(:empty){border-left-color:#a32b35;background:#fceced;color:#a32b35}
@@ -1186,7 +1191,7 @@ button.primary:hover:not(:disabled),#weekly-editor .primary:hover:not(:disabled)
 <div class="form-toolbar"><h2 id="input-heading">예배 순서</h2><div><button id="fold-done" type="button">확인 항목 접기</button><button id="expand-all" type="button">모두 펼치기</button></div></div><div id="form-groups"></div><div class="next-step"><div class="actions"><button class="primary" id="content-next" data-workflow-target="assets">자료 연결로 이동 →</button></div></div>
 </div></div></div>
 <div id="assets-tab" hidden><div class="assets-toolbar"><h2>이번 주 찬양 자료</h2><div class="asset-filterbar"><div role="group" aria-label="찬양 원본 보기"><button type="button" id="assets-all" aria-pressed="true">전체</button><button type="button" id="assets-needed" aria-pressed="false">원본 미확보</button></div><span id="assets-filter-count" class="hint" role="status"></span></div></div><div id="asset-list" class="panel"></div><div class="next-step"><div class="actions"><button class="primary" data-workflow-target="result">제작·검수로 이동 →</button></div></div></div>
-<div id="result-tab" hidden><div class="result-top"><div><h2 id="result-title">예배 PPT</h2><div class="compact-statuses result-state-line"><p id="file-status" class="hint">아직 이 작업 DB에 제작된 파일이 없습니다.</p><span id="archive-summary-status" class="status compact-status neutral" hidden></span></div><details id="result-state-details" class="compact-detail" hidden><summary>제작·보관 상세</summary><p id="result-state-description" class="hint"></p></details></div><div class="result-actions"><button id="build" class="primary">제작 전 확인</button><button id="download">PPT 다운로드</button><button id="print" hidden>출력하기</button><button id="complete">검수 후 완료 표시</button></div></div><div id="result-canvas" class="result-canvas" hidden><div id="pager" class="pager"></div></div><div class="actions review-secondary"><button id="ppt-review-cancel" type="button" hidden>기존 PPT 검수 완료 취소</button></div><p id="ppt-review-history" class="hint" role="status" hidden></p><div id="pdf-review-blockers" class="compact-pdf-blockers" role="status" hidden></div><p id="print-help" class="hint" hidden>A4 가로 · 실제 크기 100% · 양면 · 짧은 쪽 넘김 · 한 면당 PDF 1페이지<br>소책자·모아 찍기 적용 안 함</p><details id="result-storage" class="panel result-storage" hidden><summary>OneDrive 보관</summary><div class="panel-body"><div class="actions"><button id="cloud-archive-current">완료본 OneDrive 보관 · 다시 시도</button><button id="cloud-check-current" type="button">저장 폴더 접근 점검</button><button id="cloud-verify-current" type="button">업로드 파일 실제 위치 확인</button></div><p id="storage-status" class="hint">OneDrive 연결 전 · 실제 업로드는 실행하지 않습니다.</p><p><a id="cloud-target-folder-link" hidden target="_blank" rel="noopener noreferrer">실제 Microsoft OneDrive에서 폴더 열기 ↗</a></p><p class="hint">서버의 원본과 결과 파일은 유지됩니다. OneDrive 보관 성공 여부를 별도로 표시합니다.</p><div id="previous-file" class="hint" hidden>수정 전 완료본 유지 · 새 파일 완료 전까지 교체하지 않음</div></div></details></div>
+<div id="result-tab" hidden><div class="result-top"><div><h2 id="result-title">예배 PPT</h2><div class="compact-statuses result-state-line"><p id="file-status" class="hint">아직 이 작업 DB에 제작된 파일이 없습니다.</p><span id="archive-summary-status" class="status compact-status neutral" hidden></span></div><details id="result-state-details" class="compact-detail" hidden><summary>제작·보관 상세</summary><p id="result-state-description" class="hint"></p></details></div><div class="result-actions"><button id="build" class="primary">제작 전 확인</button><button id="download">PPT 다운로드</button><button id="print" hidden>출력하기</button><button id="complete">검수 후 완료 표시</button></div></div><div id="sunday-crosscheck" role="status" aria-live="polite" hidden></div><div id="result-canvas" class="result-canvas" hidden><div id="pager" class="pager"></div></div><div class="actions review-secondary"><button id="ppt-review-cancel" type="button" hidden>기존 PPT 검수 완료 취소</button></div><p id="ppt-review-history" class="hint" role="status" hidden></p><div id="pdf-review-blockers" class="compact-pdf-blockers" role="status" hidden></div><p id="print-help" class="hint" hidden>A4 가로 · 실제 크기 100% · 양면 · 짧은 쪽 넘김 · 한 면당 PDF 1페이지<br>소책자·모아 찍기 적용 안 함</p><details id="result-storage" class="panel result-storage" hidden><summary>OneDrive 보관</summary><div class="panel-body"><div class="actions"><button id="cloud-archive-current">완료본 OneDrive 보관 · 다시 시도</button><button id="cloud-check-current" type="button">저장 폴더 접근 점검</button><button id="cloud-verify-current" type="button">업로드 파일 실제 위치 확인</button></div><p id="storage-status" class="hint">OneDrive 연결 전 · 실제 업로드는 실행하지 않습니다.</p><p><a id="cloud-target-folder-link" hidden target="_blank" rel="noopener noreferrer">실제 Microsoft OneDrive에서 폴더 열기 ↗</a></p><p class="hint">서버의 원본과 결과 파일은 유지됩니다. OneDrive 보관 성공 여부를 별도로 표시합니다.</p><div id="previous-file" class="hint" hidden>수정 전 완료본 유지 · 새 파일 완료 전까지 교체하지 않음</div></div></details></div>
 </div><!-- weekly-editor -->
 </section>
 <section id="library-page" hidden>
@@ -1281,7 +1286,7 @@ button.primary:hover:not(:disabled),#weekly-editor .primary:hover:not(:disabled)
 const sundayPptGroups=[['시작 찬양',['시작 찬양 1','시작 찬양 2','시작 찬양 3','별도 찬송']],['기도 · 2부 PPT',['2부 기도 담당자']],['봉헌과 특송',['봉헌 찬송','2부 봉헌기도 담당자','특송']],['말씀과 결단',['설교 제목','성경 본문','추가 말씀','결단 찬송']]];
 const bulletinOnlyGroups=[
  ['주보 표지 · 호수',['확정 주보 호수']],
- ['주보 예배·섬김',['주일 인도자','설교자','1부 찬양 인도자','2부 찬양 인도자','폐회 기도 담당자','오후예배']],
+ ['주보 예배·섬김',['주일 인도자','설교자','1부 찬양 인도자','2부 찬양 인도자','폐회 기도 담당자','오후예배','수요예배 말씀 담당자']],
  ['이번 주 섬김 · 주보',['이번 주 1부 기도','이번 주 1부 봉헌기도','이번 주 설거지','이번 주 수요예배 기도']],
  ['다음 주 섬김 · 주보',['다음 주 1부 기도','다음 주 1부 봉헌기도','다음 주 2부 기도','다음 주 2부 봉헌기도','다음 주 설거지','다음 주 수요예배 기도']],
  ['목장 말씀 나누기 · 본문과 제목은 위의 말씀과 공통',['질문 1','질문 2','질문 3','질문 4']],
@@ -1290,7 +1295,7 @@ const bulletinOnlyGroups=[
 const bulletinFields=new Map(bulletinOnlyGroups);
 const bulletinGroups=[
  ['표지',bulletinFields.get('주보 표지 · 호수')],
- ['예배 순서',['주일 인도자','1부 찬양 인도자','2부 찬양 인도자','별도 찬송','봉헌 찬송','설교자','설교 제목','성경 본문','결단 찬송','폐회 기도 담당자','오후예배']],
+ ['예배 순서',['주일 인도자','1부 찬양 인도자','2부 찬양 인도자','별도 찬송','봉헌 찬송','설교자','설교 제목','성경 본문','결단 찬송','폐회 기도 담당자','오후예배','수요예배 말씀 담당자']],
  ['이번 주 섬김',['이번 주 1부 기도','2부 기도 담당자','이번 주 1부 봉헌기도','2부 봉헌기도 담당자','이번 주 설거지','이번 주 수요예배 기도']],
  ['다음 주 섬김',bulletinFields.get('다음 주 섬김 · 주보')],
  ['목장 말씀 나누기',bulletinFields.get('목장 말씀 나누기 · 본문과 제목은 위의 말씀과 공통')],
@@ -1437,7 +1442,7 @@ function decorateGroups(){
 }
 function groupStats(panel){
  const labels=[...panel.querySelectorAll('[data-field-label]')].map(el=>el.dataset.fieldLabel);
- const fields=record().fields;const filled=labels.filter(label=>fields[label]?.state==='NONE'||fields[label]?.state==='VALUE'&&String(fields[label].value||'').trim()||service==='sunday'&&['주일 인도자','설교자'].includes(label)&&(!fields[label]||fields[label].state==='UNSET')).length;
+ const fields=record().fields;const filled=labels.filter(label=>fields[label]?.state==='NONE'||fields[label]?.state==='VALUE'&&String(fields[label].value||'').trim()).length;
  return [filled,labels.length];
 }
 function updateGroupCounts(){
@@ -1555,7 +1560,7 @@ function form(){
  const panel=node('section',undefined,'panel format-group');const groupType=/찬양|찬송|봉헌|특송/.test(title)?'songs':/기도/.test(title)?'prayer':/말씀|목장/.test(title)?'scripture':'details';panel.dataset.formatType=groupType;const head=node('div',undefined,'panel-head');const groupHeading=node('div',undefined,'format-heading');groupHeading.append(node('h2',groupCaption(title)));head.append(groupHeading);if(output==='ppt'&&(title==='말씀'||title==='말씀과 결단')){const add=node('button','+ 추가 말씀');add.onclick=addScripture;head.append(add);}if(output==='ppt'&&fields.some(label=>/찬양|찬송|특송/.test(label)&&!(/관련|기도|인도자|목록/.test(label)&&label!=='기도 후 찬양'))){const addSong=node('button','+ 찬양 추가');addSong.onclick=()=>addSongToGroup(title);head.append(addSong);}const dynamicPrayer=service==='friday'&&(record().noticePrayerGroups?.some(g=>g.title===title)||fridayMode()==='in_person'&&title==='말씀 관련 기도');if(dynamicPrayer){const add=node('button','+ 기도 제목 추가');add.onclick=()=>addPrayerTopic(title);head.append(add);}panel.append(head);const body=node('div',undefined,'panel-body fields');
  for(const [i,label]of fields.entries()){
  const wrap=node('div',undefined,'field');wrap.dataset.fieldLabel=label;if(label==='전달 주보 찬양 목록')wrap.append(node('p','위 찬양과 같은 곡일 수 있습니다. 이 목록만으로 시작·봉헌·결단 순서를 추정하지 않습니다. 안내문에서 가져온 목록을 확인하는 용도입니다.','hint'));if(label==='표지 변경 사항')wrap.append(node('p','전달 주보의 ‘1면’ 수정 지시입니다. 표지 배경·문구 등의 변경 요청이 없으면 입력하지 않습니다.','hint'));if(/^추가 말씀 \d+$/.test(label)){const remove=node('button','삭제','subtle');remove.setAttribute('aria-label',label+' 삭제');remove.onclick=()=>removeScripture(Number(label.split(' ').at(-1)));wrap.append(remove);}const id='f-'+root.children.length+'-'+i;const topic=dynamicPrayer?/^.* (제목|내용) (\d+)$/.exec(label):null;const visibleLabel=topic?'기도 '+topic[1]+' '+(prayerTopicIds(title).indexOf(Number(topic[2]))+1):fieldCaption(label);if(topic)wrap.dataset.prayerId=topic[2];const extraSong=extraSongs().find(item=>'추가 찬양 '+item.id===label);if(extraSong){wrap.dataset.extraSongId=extraSong.id;const removeSong=node('button','삭제');removeSong.className='subtle';removeSong.setAttribute('aria-label',label+' 삭제');removeSong.onclick=()=>removeExtraSong(extraSong.id);wrap.append(removeSong);}const lab=node('label',label==='표지 변경 사항'?'표지 수정 요청 · 있을 때만':label==='전달 주보 찬양 목록'?'주보에 전달된 찬양 · 순서 확인 전':visibleLabel);lab.htmlFor=id;if(topic&&topic[1]==='제목'){const remove=node('button','삭제');remove.className='subtle';remove.setAttribute('aria-label',visibleLabel+' 삭제');remove.onclick=()=>removePrayerTopic(Number(topic[2]),title);wrap.append(remove);}const isLong=/기도.*(?:제목|내용)|기도 제목|기도 내용|관련 기도|중보기도|교회 소식|질문|일정|섬김|원문|목록|추가 말씀|변경 사항/.test(label);const input=node(label==='월간 일정 제목'?'input':isLong?'textarea':'input');input.id=id;const songField=isSongSlot(label);input.placeholder=songField?'곡명, 초성 또는 번호':'이번 주 내용을 입력하세요';const val=record().fields[label]||{state:'UNSET',value:''};if(NoticeParser.isPerson(label)&&label!=='폐회 기도 담당자'&&val.state==='VALUE')val.value=NoticeParser.cleanPerson(val.value);if(NoticeParser.isPerson(label)&&label!=='폐회 기도 담당자'){input.placeholder=/설거지/.test(label)?'이름만 입력 · 여러 명은 쉼표로 구분':'이름만 입력';input.addEventListener('change',()=>{input.value=NoticeParser.cleanPerson(input.value);record().manualOverrides??={};record().manualOverrides[label]=true;record().fields[label]={state:input.value?'VALUE':'UNSET',value:input.value};markChanged();});}if(label==='확정 주보 호수'){input.placeholder='해당 주에 확인된 주보 호수 · 예: 13-42';input.inputMode='text';}
-if(label==='폐회 기도 담당자')input.placeholder='이름과 직분 · 예: 이은철 목사';if(service==='sunday'&&label==='주일 인도자')input.placeholder='기본: 담임목사 · 변경 시에만 입력';if(service==='sunday'&&label==='설교자')input.placeholder='기본: 담임목사 · 다른 설교자일 때만 입력';input.value=val.value||'';input.disabled=val.state==='NONE';const caption=node('div',undefined,'field-caption');const state=node('span',val.state==='VALUE'?'입력됨':val.state==='NONE'?'이번 주 없음':service==='sunday'&&['주일 인도자','설교자'].includes(label)?'담임목사 기본값':'미제공','field-state');state.id=id+'-state';input.setAttribute('aria-describedby',state.id);const none=node('label',undefined,'none');const cb=node('input');cb.type='checkbox';cb.setAttribute('aria-label',visibleLabel+' · 이번 주 없음');cb.checked=val.state==='NONE';none.append(cb,node('span','이번 주 없음'));caption.append(lab);
+if(label==='폐회 기도 담당자')input.placeholder='이름과 직분 · 예: 이은철 목사';if(service==='sunday'&&['주일 인도자','설교자','수요예배 말씀 담당자'].includes(label))input.placeholder='이번 주에 확인한 이름과 직분';input.value=val.value||'';input.disabled=val.state==='NONE';const caption=node('div',undefined,'field-caption');const state=node('span',val.state==='VALUE'?'입력됨':val.state==='NONE'?'이번 주 없음':'미제공','field-state');state.id=id+'-state';input.setAttribute('aria-describedby',state.id);const none=node('label',undefined,'none');const cb=node('input');cb.type='checkbox';cb.setAttribute('aria-label',visibleLabel+' · 이번 주 없음');cb.checked=val.state==='NONE';none.append(cb,node('span','이번 주 없음'));caption.append(lab);
  if(requiredLabels(output).includes(label)){
   caption.append(node('span','필수','required-tag'));
   input.setAttribute('aria-required','true');
@@ -1642,7 +1647,7 @@ choose.onclick=()=>{
 function updateDiff(){const src=record().sourceValues[label];const cur=record().fields[label];diff.replaceChildren();if(src&&cur&&(src.value!==cur.value||src.state!==cur.state)){diff.append(document.createTextNode('안내문과 다르게 수정됨 · '));const b=node('button','안내문 보기');b.onclick=viewOriginal;diff.append(b);}}input.oninput=()=>{
  if(songField&&record().fields[label]?.value===input.value)return;
  if(songField&&record().fields[label]?.state==='VALUE')flagSongAttachment(label);
- record().manualOverrides??={};record().manualOverrides[label]=true;record().fields[label]=input.value.trim()?{state:'VALUE',value:input.value}:{state:'UNSET',value:''};if(service==='sunday'&&['성경 본문','설교 제목'].includes(label))record().fields[label==='성경 본문'?'목장 본문':'목장 제목']={...record().fields[label]};state.textContent=input.value.trim()?'입력됨':service==='sunday'&&['주일 인도자','설교자'].includes(label)?'담임목사 기본값':'미제공';if(record().songEditions)delete record().songEditions[label];if(record().songChoices)delete record().songChoices[label];if(record().assetChoices)delete record().assetChoices[label];markChanged();updateDiff();
+ record().manualOverrides??={};record().manualOverrides[label]=true;record().fields[label]=input.value.trim()?{state:'VALUE',value:input.value}:{state:'UNSET',value:''};if(service==='sunday'&&['성경 본문','설교 제목'].includes(label))record().fields[label==='성경 본문'?'목장 본문':'목장 제목']={...record().fields[label]};state.textContent=input.value.trim()?'입력됨':'미제공';if(record().songEditions)delete record().songEditions[label];if(record().songChoices)delete record().songChoices[label];if(record().assetChoices)delete record().assetChoices[label];markChanged();updateDiff();
  updateSongHelp();
 };
 if(songField){
@@ -1686,7 +1691,7 @@ if(songField){
   nextEmptyField(label);
  });
 }
-cb.onchange=()=>{record().manualOverrides??={};record().manualOverrides[label]=true;const restored=setFieldAbsent(record(),label,cb.checked);input.value=restored.value||'';if(service==='sunday'&&['성경 본문','설교 제목'].includes(label))record().fields[label==='성경 본문'?'목장 본문':'목장 제목']={...record().fields[label]};input.disabled=cb.checked;if(cb.checked)input.value='';state.textContent=cb.checked?'이번 주 없음':input.value.trim()?'입력됨':service==='sunday'&&['주일 인도자','설교자'].includes(label)?'담임목사 기본값':'미제공';markChanged();updateDiff();updateSongHelp();};const entry=node('div',undefined,'entry-controls');entry.append(input,none);wrap.append(caption,entry,diff,songHelp);
+cb.onchange=()=>{record().manualOverrides??={};record().manualOverrides[label]=true;const restored=setFieldAbsent(record(),label,cb.checked);input.value=restored.value||'';if(service==='sunday'&&['성경 본문','설교 제목'].includes(label))record().fields[label==='성경 본문'?'목장 본문':'목장 제목']={...record().fields[label]};input.disabled=cb.checked;if(cb.checked)input.value='';state.textContent=cb.checked?'이번 주 없음':input.value.trim()?'입력됨':'미제공';markChanged();updateDiff();updateSongHelp();};const entry=node('div',undefined,'entry-controls');entry.append(input,none);wrap.append(caption,entry,diff,songHelp);
 if(service==='wednesday'&&label==='성경 본문'){
  const hint=node('p','일부만 봉독할 때는 요 3:1~21 (봉독 1~8절)처럼 입력하세요. 설교 제목 화면에는 전체 범위가 표시됩니다.','hint');
  hint.id='reading-range-hint';
@@ -1698,7 +1703,7 @@ if(label==='확정 주보 호수'){
  hint.id='issue-guidance';hint.hidden=true;
  input.setAttribute('aria-describedby',state.id+' '+hint.id);
  wrap.append(hint);
-}if(service==='sunday'&&label==='설교자')input.title='기본적으로 교회 설정의 담임목사를 설교자로 표기합니다.';
+}
 updateDiff();updateSongHelp();body.append(wrap);}if(service==='sunday'&&title==='전달 주보 확인'){const details=node('details');details.append(node('summary','표지 수정 요청이 있을 때만 열기'));details.append(body);if(record().fields['표지 변경 사항']?.state==='VALUE')details.open=true;panel.append(details);}else if(fields.length)panel.append(body);root.append(panel);}decorateGroups();prepareFieldNavigation();renderInputProgress();}let activeFieldFilter='', filterContext='';
 function requiredLabels(kind){
  return kind==='pdf'?['확정 주보 호수','성경 본문','설교 제목']:['성경 본문','설교 제목'];
@@ -1747,7 +1752,6 @@ function updateRequired(){
 }
 function inputStatus(label,field){
  if(field?.state==='NONE')return 'none';
- if(service==='sunday'&&['주일 인도자','설교자'].includes(label)&&(!field||field.state==='UNSET'))return 'done';
  return field?.state==='VALUE'&&String(field.value??'').trim()?'done':'empty';
 }
 function nextEmptyField(label){
@@ -1764,9 +1768,8 @@ function renderInputProgress(){
  const buckets={empty:[],none:[],done:[]};
  for(const [,labels] of editorGroups())for(const label of labels){
   const field=record().fields[label];
-  const defaultPastor=service==='sunday'&&['주일 인도자','설교자'].includes(label)&&(!field||field.state==='UNSET');
   const status=inputStatus(label,field);
-  buckets[status].push({label,defaultPastor});
+  buckets[status].push({label});
  }
  updateRequired();
  {
@@ -1791,7 +1794,7 @@ function renderInputProgress(){
  }
  list.replaceChildren();list.hidden=!activeFieldFilter;
  for(const item of buckets[activeFieldFilter]||[]){
-  const title=fieldCaption(item.label)+(item.defaultPastor?' (기본값)':'');
+  const title=fieldCaption(item.label);
   const jump=node('button',title);jump.type='button';
   jump.onclick=()=>{activeFieldFilter='';renderInputProgress();focusInputField(item.label);};list.append(jump);
  }
@@ -2127,6 +2130,56 @@ a.append(upload,picker);if(!f?.value&&!saved&&!label.startsWith('배경음악'))
 
  }catch(error){if(panel.dataset.fileId===identifier){delete panel.dataset.fileId;panel.replaceChildren(node('p',error.message,'status warning'));}}
 }
+let sundayCheckSequence=0;
+async function renderSundayCheck(){
+ const panel=$('sunday-crosscheck'),sequence=++sundayCheckSequence;
+ if(!panel)return;
+ const {ppt,pdf}=record().outputs;
+ panel.hidden=service!=='sunday'||(!ppt.fileId&&!pdf.fileId);
+ panel.replaceChildren();
+ panel.dataset.status='';
+ if(panel.hidden)return;
+ if(!ppt.fileId||!pdf.fileId){
+  panel.textContent=(ppt.fileId?'주보 PDF':'주일 PPT')+'를 만들면 두 파일을 자동으로 대조합니다.';
+  return;
+ }
+ const target=key(),ids=[ppt.fileId,pdf.fileId];
+ const stale=()=>['ppt','pdf'].filter(kind=>dashStale(record().outputs[kind],'sunday',kind));
+ const current=()=>sequence===sundayCheckSequence&&target===key()&&
+  ids[0]===record().outputs.ppt.fileId&&ids[1]===record().outputs.pdf.fileId;
+ const outdated=()=>{
+  const kinds=stale();
+  if(!kinds.length)return false;
+  panel.dataset.status='pending';
+  panel.textContent='교차검증 대기 — '+kinds.map(k=>k==='ppt'?'PPT':'주보 PDF').join('와 ')+'를 최신 입력으로 다시 제작하세요.';
+  return true;
+ };
+ if(outdated())return;
+ panel.textContent='주일 PPT와 주보 PDF를 대조하고 있습니다.';
+ try{
+  const query=new URLSearchParams({date:target.split(':')[1],ppt:ids[0],pdf:ids[1]});
+  const response=await fetch('/api/sunday-crosscheck?'+query);
+  const result=await response.json();
+  if(!current()||outdated())return;
+  if(!response.ok)throw Error(result.error);
+  panel.dataset.status=result.status;
+  panel.textContent=result.errors.length?'교차검증 불일치 — '+result.errors.join(', '):
+    result.pending.length?'교차검증 중 확인이 필요한 항목이 있습니다.':'교차검증 결과 — 두 파일의 공통 항목이 일치합니다.';
+  if(result.pending.length){
+   const detail=node('details');
+   detail.append(node('summary','확인할 항목 '+result.pending.length+'개'));
+   const list=node('ul');
+   for(const item of result.pending)list.append(node('li',item));
+   detail.append(list);panel.append(detail);
+  }
+ }catch(error){
+  if(!current())return;
+  panel.dataset.status='pending';
+  panel.textContent='교차검증을 마치지 못했습니다. '+(error.message||'파일을 확인하세요.');
+  const retry=node('button','다시 확인');retry.type='button';retry.onclick=renderSundayCheck;
+  panel.append(retry);
+ }
+}
 function pptSectionWarning(item,report){
  if(report.connections?.[item.key]?.status==='incompatible_format')return '자료 미연결 · 파일 형식 불일치';
  if(item.status==='input_pending')return item.kind==='song'?'곡 입력 필요 · 자료 미연결':'입력 미제공';
@@ -2136,7 +2189,7 @@ function pptSectionWarning(item,report){
  const reasons={title_changed:'곡 변경 후 원본 미삽입 · 자료 연결에서 확인하세요.',missing_song_input:'곡 입력 필요 · 자료 미연결',song_not_registered:'악보 원본 첨부 필요',conversion_failed:'악보 변환 실패 · '+(report.connections?.[item.key]?.error||'변환 도구와 원본 확인'),invalid_ppt_package:'악보 원본 형식 오류 · '+(report.connections?.[item.key]?.filename||'원본 파일 확인'),canvas_mismatch:'악보와 예배 PPT의 화면 크기가 달라 미삽입',merge_failed:'악보 슬라이드 병합 실패 · 원본 확인',file_missing_or_changed:'첨부 원본 확인 필요'};
  return reasons[reason]||(item.status==='missing_song_asset'?'자료 미연결':item.status==='missing_verified_bible_text'?'본문 미삽입 · '+(report.bible_errors?.[item.key]||'성경 데이터 연결 확인'):'확인 필요');
 }
-function renderResult(){const pdf=service==='sunday'&&output==='pdf';const o=record().outputs[output];if(pdf&&o.fileId&&o.layoutVersion!=='__BULLETIN_VERSION__')o.changed=true;if(!pdf&&o.fileId&&(o.engineVersion!=='__ENGINE_VERSION__'||['sunday','wednesday'].includes(service)&&o.typographyVersion!=='__SUNDAY_VERSION__'||service==='friday'&&o.typographyVersion!=='__FRIDAY_VERSION__'))o.changed=true;if($('ppt-production-report'))$('ppt-production-report').hidden=pdf||!o.fileId;$('result-title').textContent=pdf?'주보 PDF':'예배 PPT';$('result-canvas').hidden=!o.fileId;$('result-storage').hidden=!o.fileId;$('print-help').hidden=!pdf||!o.fileId;$('download').textContent=pdf?'PDF 다운로드':'PPT 다운로드';$('file-status').className='status '+(o.changed||o.generated&&!o.complete?'warning':o.complete?'success':'neutral');$('file-status').textContent=o.changed?'이전 생성본 · 최신 입력 또는 제작 수정 미반영 · 다시 제작 필요':o.complete?(o.cloudVerified===true?'완료 · 공유 OneDrive 파일 실제 위치 검증됨':o.archiveStatus==='uploaded'?'제작 완료 · OneDrive 업로드 응답 기록만 있음 (실제 폴더 미검증)':'제작 완료 · OneDrive 업로드 미확인'):o.generated?'생성본 · 완료 확인 전':'아직 제작된 파일이 없습니다.';$('build').textContent=o.generated?'다시 제작':pdf?'주보 PDF 만들기':'PPT 만들기';$('simulate-build').textContent=pdf?'주보 PDF 만들기':'PPT 만들기';$('download').disabled=!o.fileId;$('complete').disabled=!o.fileId||!!o.changed||(pdf&&!!o.complete);
+function renderResult(){renderSundayCheck();const pdf=service==='sunday'&&output==='pdf';const o=record().outputs[output];if(pdf&&o.fileId&&o.layoutVersion!=='__BULLETIN_VERSION__')o.changed=true;if(!pdf&&o.fileId&&(o.engineVersion!=='__ENGINE_VERSION__'||['sunday','wednesday'].includes(service)&&o.typographyVersion!=='__SUNDAY_VERSION__'||service==='friday'&&o.typographyVersion!=='__FRIDAY_VERSION__'))o.changed=true;if($('ppt-production-report'))$('ppt-production-report').hidden=pdf||!o.fileId;$('result-title').textContent=pdf?'주보 PDF':'예배 PPT';$('result-canvas').hidden=!o.fileId;$('result-storage').hidden=!o.fileId;$('print-help').hidden=!pdf||!o.fileId;$('download').textContent=pdf?'PDF 다운로드':'PPT 다운로드';$('file-status').className='status '+(o.changed||o.generated&&!o.complete?'warning':o.complete?'success':'neutral');$('file-status').textContent=o.changed?'이전 생성본 · 최신 입력 또는 제작 수정 미반영 · 다시 제작 필요':o.complete?(o.cloudVerified===true?'완료 · 공유 OneDrive 파일 실제 위치 검증됨':o.archiveStatus==='uploaded'?'제작 완료 · OneDrive 업로드 응답 기록만 있음 (실제 폴더 미검증)':'제작 완료 · OneDrive 업로드 미확인'):o.generated?'생성본 · 완료 확인 전':'아직 제작된 파일이 없습니다.';$('build').textContent=o.generated?'다시 제작':pdf?'주보 PDF 만들기':'PPT 만들기';$('simulate-build').textContent=pdf?'주보 PDF 만들기':'PPT 만들기';$('download').disabled=!o.fileId;$('complete').disabled=!o.fileId||!!o.changed||(pdf&&!!o.complete);
 $('complete').textContent=!pdf&&o.complete&&!o.changed?'PPT 다시 검수':pdf&&o.complete&&!o.changed?'주보 PDF 검수 완료됨':'검수 후 완료 표시';$('complete').hidden=!o.fileId;$('download').hidden=!o.fileId;$('print').hidden=!pdf||!o.fileId;$('build').classList.toggle('primary',!o.fileId||!!o.changed);$('complete').classList.toggle('primary',!!o.fileId&&!o.changed&&!o.complete);$('download').classList.toggle('primary',!!o.fileId&&!!o.complete&&!o.changed);
 const reviewCancel=$('ppt-review-cancel'),reviewAudit=$('ppt-review-history');
 reviewCancel.hidden=pdf||!o.fileId||!o.complete||!!o.changed;
@@ -2181,7 +2234,7 @@ function parse(){const noticeTarget=key();const raw=$('notice-text').value;if(!r
   if(service==='sunday'&&fridayParsed&&bulletinRoles(label))continue;
   parsed[label]=field;
  }unknown=unknown.filter(line=>!common.consumed.includes(line.trim()));if(noticeDocument?.text===raw&&noticeDocument.tables){const structured=NoticeParser.parseTableFields(noticeDocument.tables,[...fieldNames(),'추가 말씀'],aliases,service);
- for(const [label,field]of Object.entries(structured.fields))if(!(service==='sunday'&&fridayParsed&&bulletinRoles(label)))parsed[label]=field;unknown=unknown.filter(line=>!structured.consumed.includes(line.trim()));unknown.push(...structured.unknown);}pendingDraft={raw,parsed,unknown};const panel=$('parse-review');panel.hidden=false;panel.replaceChildren();panel.append(node('h3','반영할 항목 확인'));if(fridayParsed?.songList)panel.append(node('p','전달된 찬양: '+fridayParsed.songList+(service==='sunday'?' · 찬송 세 곡은 별도·봉헌·결단 순서로 반영합니다. 시작 찬양은 별도 입력합니다.':' · 곡 순서가 지정되지 않아 찬양 입력칸에 자동 배정하지 않습니다.'),'hint'));
+ for(const [label,field]of Object.entries(structured.fields))if(!(service==='sunday'&&fridayParsed&&bulletinRoles(label)))parsed[label]=field;unknown=unknown.filter(line=>!structured.consumed.includes(line.trim()));unknown.push(...structured.unknown);}pendingDraft={raw,parsed,unknown};const panel=$('parse-review');panel.hidden=false;panel.replaceChildren();panel.append(node('h3','반영할 항목 확인'));if(fridayParsed?.songList)panel.append(node('p','전달된 찬양: '+fridayParsed.songList+(fridayParsed.songListMapped?' · 별도 찬송, 봉헌 찬송, 결단 찬송 순서를 확인하고 반영하세요. 시작 찬양은 별도로 입력하세요.':' · 곡 순서가 지정되지 않아 찬양 입력칸에 자동 배정하지 않습니다.'),'hint'));
  const needsInPerson=service==='friday'&&fridayMode()!=='in_person'&&/예배당|대면/.test(raw.replace(/비\s*대면/g,''));
  if(needsInPerson)panel.append(node('p','예배당 대면 안내입니다. 진행 방식을 예배당 대면으로 선택한 뒤 가져오세요.','status warning'));
  const dateLabel=NoticeParser.serviceDate(raw,service,fridayParsed?.dateLabel);
