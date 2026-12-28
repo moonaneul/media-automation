@@ -157,7 +157,7 @@ def test_review_ui_offers_cancel_and_rereview_without_claiming_automatic_bible_c
     assert 'id="ppt-review-history"' in html
     assert "'PPT 다시 검수'" in html
     assert 'PPT 검수 완료 기록' in html
-    assert '이번 화면에서 새로 검수했다는 뜻은 아닙니다.' in html
+    assert '이전에 저장한 검수 내역입니다.' in html
     assert "fetch('/api/reopen-ppt-review'" in html
     assert 'confirmed_manual_reviews:manualReview' in html
     assert '자동 검증 아님' in html
