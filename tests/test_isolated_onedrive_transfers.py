@@ -133,6 +133,29 @@ def _local_file(tmp_path, name="주일-검수용.pdf", data=b"FAKE PDF BYTES / N
     return path
 
 
+def test_team_archive_uses_shared_drive_and_verifies_the_same_parent(tmp_path, monkeypatch):
+    cloud = SyntheticGraphDrive()
+    folder = dict(cloud.folder, drive_id="test-drive", shared_role="archive_sunday_pdf")
+    own_graph = cloud.graph
+    def shared_graph(path, method=None, body=None):
+        assert path.startswith("/drives/test-drive/items/staging-folder:/")
+        return own_graph(path.replace("/drives/test-drive/", "/me/drive/"), method, body)
+    def shared_item(item_id, role):
+        assert role == "archive_sunday_pdf"
+        return cloud.item(item_id)
+    monkeypatch.setattr(cloud, "graph", shared_graph)
+    monkeypatch.setattr(cloud, "shared_archive_item", shared_item, raising=False)
+    original_item = cloud.item
+    monkeypatch.setattr(cloud, "item", lambda item_id: {**original_item(item_id), "name":cloud.session_name})
+    path = _local_file(tmp_path)
+    record = upload_verified(cloud, path, folder, path.name)
+    assert record["parent_id"] == folder["id"]
+    assert record["shared_role"] == folder["shared_role"]
+    assert cloud.get_count == 1
+    with pytest.raises(CloudError):
+        download_verified(cloud, {**record, "parent_id":"other-folder"}, tmp_path / "wrong.pdf")
+
+
 def _stage_file(cloud, name, data):
     cloud.objects[name] = {"id": "synthetic-item-1", "name": name, "data": data}
     return {

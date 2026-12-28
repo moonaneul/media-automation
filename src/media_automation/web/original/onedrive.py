@@ -14,7 +14,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 import requests
 
 from ..artifact_integrity import ArtifactChanged, check_digest, expected_digest, file_digest
@@ -363,8 +363,17 @@ class OneDrive:
         Do not change the source/Zoom folders or upload any actual file here.
         A sharedWithMe listing is deliberately avoided (deprecated in 2026).
         """
-        token = self._share_token(link)
-        item = self.graph('/shares/' + token + '/driveItem')
+        parts = urlsplit(link.strip()) if isinstance(link, str) else urlsplit('')
+        query = parse_qs(parts.query)
+        if (parts.scheme == 'https' and parts.netloc.lower() == 'onedrive.live.com'
+                and parts.path in ('', '/') and not parts.fragment and set(query) == {'cid', 'id'}
+                and len(query['cid']) == len(query['id']) == 1):
+            # An existing item's webUrl is a direct address, not a sharing invitation.
+            # Graph checks the connected account's access to this exact drive and item.
+            item = self.graph('/drives/' + valid_id(query['cid'][0]) + '/items/' + valid_id(query['id'][0]))
+        else:
+            token = self._share_token(link)
+            item = self.graph('/shares/' + token + '/driveItem')
         item = item.get('remoteItem') or item
         parent = item.get('parentReference', {})
         drive_id, item_id = parent.get('driveId'), item.get('id')
@@ -853,6 +862,15 @@ class OneDrive:
                 result['linked']+=1
             except CloudError as error:result['errors'].append({'name':item['name'],'reason':str(error)})
         return result
+
+    def team_output_folder(self, day, service, kind):
+        role = self.shared_archive_role(service, kind)
+        with self.lock:
+            target = (self._read().get('shared_archives') or {}).get(role)
+        if not target:
+            raise CloudError('예배별 팀 공유 폴더를 먼저 연결하세요.')
+        folder = self.resolve_archive_output_folder(target, day, service, kind)
+        return {**folder, 'shared_role': role}
 
     def resolve_archive_output_folder(self, folder, day, service, kind):
         """Find the EXISTING year folder inside the shared Sunday PPT area.

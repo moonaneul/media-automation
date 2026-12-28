@@ -74,6 +74,10 @@ def execute(identifier, execution, backend, cloud, render=render_artifact):
             stage = 'upload'
             # Use the same per-service folders as local archived outputs.
             folder = cloud.archive_destination(snapshot['service'], output)
+            if folder.get('drive_id'):
+                # Drafts and QA sidecars stay in the existing application store.
+                # Only the reviewed artifact is published by the archive endpoint.
+                folder = cloud.selected('archive')
             prefix = snapshot['day'] + '-' + snapshot['service'] + '-' + UUID(identifier).hex
             artifact = upload_verified(cloud, path, folder, prefix + path.suffix, checkpoint=checkpoint,
                                        expected_sha256=report.get('artifact_sha256'))

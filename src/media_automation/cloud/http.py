@@ -261,7 +261,7 @@ class Hosted:
             if path in ('/api/complete', '/api/complete-bulletin') and method == 'POST':
                 return self.complete(handler, client)
             if path.startswith('/api/onedrive/'):
-                return self.onedrive(handler, client, parsed)
+                return self.onedrive(handler, client, parsed, member)
             return reply(404, {'error': '없는 경로입니다.'})
         except RevisionConflict as exc:
             return reply(409, {'error': str(exc), 'current': exc.current})
@@ -418,13 +418,70 @@ class Hosted:
                 'typographyVersion':result.get('typography_version'),'layoutVersion':result.get('layout_version')}
         return current
 
-    def onedrive(self, handler, client, parsed):
+    def team_archive(self, client, day, service, kind, *, publish):
+        from ..web.original.onedrive import public_item
+        current = client.get(day, service)
+        output = current['data'].get('outputs', {}).get(kind, {})
+        if output.get('complete') is not True or output.get('changed'):
+            raise ValueError('최신 파일 검수를 완료하세요.')
+        job = client.artifact_job(output['fileId'])
+        result = job['result']
+        if ((job['day'], job['service'], job['output']) != (day, service, kind)
+                or result['unresolved'] or result['verification'].get('rendered') is not True):
+            raise ValueError('검수를 마친 예배 결과물을 확인하세요.')
+        folder = self.cloud.team_output_folder(day, service, kind)
+        source = result['artifact']
+        name = source['filename']
+        matches = [v for v in self.cloud.children(folder['id'], drive_id=folder['drive_id'])
+                   if v.get('name') == name]
+        answer = {'target': folder['name'], 'work': current}
+        if not publish and not matches:
+            return {**answer, 'verified': False, 'message': '공유 폴더에서 제작 파일을 찾지 못했습니다.'}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'artifact'
+            if matches:
+                if len(matches) != 1:
+                    raise ValueError('같은 이름의 파일이 여러 개입니다.')
+                record = {**source, 'item_id': matches[0]['id'], 'drive_id': folder['drive_id'],
+                          'parent_id': folder['id'], 'shared_role': folder['shared_role']}
+                download_verified(self.cloud, record, path)
+            else:
+                report_path = download_verified(self.cloud, result['report'], Path(tmp) / 'report.json')
+                report = json.loads(report_path.read_text(encoding='utf8'))
+                if (report['fields'] != current['data'].get('fields') or report['unresolved']
+                        or report.get('catalog_revision') != client.snapshot(day, service, current['revision'])['catalog_revision']
+                        or (kind == 'ppt' and report.get('render_configuration') != render_configuration(current['data']))):
+                    raise ValueError('입력 또는 원본이 변경되었습니다. 다시 제작하고 검수하세요.')
+                download_verified(self.cloud, source, path)
+                record = upload_verified(self.cloud, path, folder, name, expected_sha256=source['digest'])
+            item = self.cloud._find_exact_shared_file(folder, record['item_id'], name, source['size'])
+        link = self.cloud._safe_onedrive_url(item.get('webUrl'))
+        return {**answer, 'verified': True, 'item': public_item(item), 'itemUrl': link,
+                'already_archived': bool(matches)}
+
+    def onedrive(self, handler, client, parsed, member=None):
         from ..web.original.onedrive import OneDrive
         from ..web.original.original_roles import song_candidate
         action=parsed.path.removeprefix('/api/onedrive/')
         query=parse_qs(parsed.query)
         if action=='status' and handler.command=='GET':
             return handler.reply(200,self.cloud.status('https://'+handler.headers['Host']))
+        if action == 'archive-check' and handler.command == 'GET':
+            folder = self.cloud.team_output_folder(query['date'][0], query['service'][0], query['kind'][0])
+            self.cloud.children(folder['id'], drive_id=folder['drive_id'])
+            return handler.reply(200, {'folder_readable': True, 'write_verified': False,
+                                       'target': folder['name'], 'message': '공유 폴더 조회 성공'})
+        if action == 'archive-verify' and handler.command == 'GET':
+            return handler.reply(200, self.team_archive(client, query['date'][0], query['service'][0],
+                                                       query['kind'][0], publish=False))
+        if action == 'shared-archive' and handler.command == 'POST':
+            if member is None or member.role != 'admin':
+                return handler.reply(403, {'error': '공유 폴더 연결에는 관리자 계정이 필요합니다.'})
+            body = self.body(handler, 16384)
+            if body.get('purpose') not in OneDrive.SHARED_DESTINATIONS:
+                raise ValueError('예배별 공유 폴더를 선택하세요.')
+            result = self.cloud.select_shared_archive(body['url'], body['purpose'])
+            return handler.reply(200, result)
         if action=='files' and handler.command=='GET':
             purpose=query.get('purpose',['source'])[0]
             if purpose not in ('source','source_video','archive','archive_wednesday','archive_friday_zoom','archive_friday_in_person','archive_sunday_ppt','archive_sunday_pdf'):raise ValueError('자료 종류를 확인하세요.')
@@ -458,11 +515,8 @@ class Hosted:
             if not self.cloud.within(item,self.cloud.selected('source')):raise ValueError('원본 폴더를 확인하세요.')
             return handler.reply(200,{'uploaded':True,'digest':row['digest']})
         if action=='archive':
-            current=client.get(body['date'],body['service'])
-            output=current['data'].get('outputs',{}).get(body['kind'],{})
-            if output.get('complete') is not True:raise ValueError('최신 파일 검수를 완료하세요.')
-            job=client.artifact_job(output['fileId'])
-            return handler.reply(200,{'work':current,'item':job['result']['artifact'],'already_archived':True})
+            return handler.reply(200, self.team_archive(client, body['date'], body['service'],
+                                                       body['kind'], publish=True))
         if action=='import':
             return handler.reply(201,self.import_original(client,body['id'],body['song_id']))
         if action=='import-to-slot':

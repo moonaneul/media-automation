@@ -133,6 +133,7 @@ def test_upload_uses_conflict_fail_and_checks_download_hash(tmp_path):
 @pytest.fixture
 def production(tmp_path):
     identifier=str(uuid4());backend=Mock();cloud=Mock()
+    cloud.archive_destination.return_value = {'id': 'wednesday-archive'}
     snapshot={'day':'2026-10-14','service':'wednesday','catalog_revision':3,
               'work':{'revision':1,'data':{'fields':{}}}}
     backend.claim.return_value={'claimed':True,'id':identifier,'output':'ppt','groups':[],'snapshot':snapshot}

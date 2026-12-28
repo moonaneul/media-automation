@@ -59,6 +59,19 @@ def test_existing_ui_and_health_check_do_not_require_credentials(hosted_app):
     assert code==200 and b'cloud-runtime.js' in html and b'notice-parser.js' in html
 
 
+def test_only_admin_can_connect_named_team_destination(hosted_app):
+    hosted, _, auth, request = hosted_app
+    cookie = login(request)
+    body = {'purpose': 'archive_sunday_pdf', 'url': 'https://onedrive.live.com/?cid=d&id=i'}
+    hosted.cloud.select_shared_archive.return_value = {'enabled': True, 'name': '00.주보'}
+    auth.authenticate.return_value = Member('editor', 'editor')
+    assert request('/api/onedrive/shared-archive', body, cookie)[0] == 403
+    hosted.cloud.select_shared_archive.assert_not_called()
+    auth.authenticate.return_value = Member('admin', 'admin')
+    assert request('/api/onedrive/shared-archive', body, cookie)[0] == 200
+    hosted.cloud.select_shared_archive.assert_called_once_with(body['url'], body['purpose'])
+
+
 @pytest.mark.parametrize('path',['/api/work?date=2026-10-14&service=wednesday','/api/songs','/api/jobs?id=bad','/api/generated?id=bad'])
 def test_every_cloud_data_endpoint_blocks_anonymous_users(hosted_app,path):
     _,client,_,request=hosted_app
