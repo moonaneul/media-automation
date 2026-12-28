@@ -41,9 +41,9 @@ const CloudMedia=(()=>{
  }
  function button(label,action){const b=text('button',label);b.onclick=async()=>{b.disabled=true;try{await action();}catch(e){msg(e.message);}finally{b.disabled=false;}};return b;}
  async function refresh(strict=false){
-  try{state=await api('status');}catch(e){state=null;el('cloud-status').textContent=e.message;if(strict)throw e;return;}
+  try{state=await api('status');}catch(e){state=null;el('cloud-status').className='status error';el('cloud-status').textContent=e.message;if(strict)throw e;return;}
   el('cloud-status').textContent=state.connected?'연결됨 · '+(state.account.username||'개인 Microsoft 계정'):state.configured?'로그인 대기':'Microsoft 설정 필요';
-  el('cloud-status').className='status '+(state.connected?'info':'warning');
+  el('cloud-status').className='status '+(state.connected?'success':state.configured?'info':'warning');
   el('cloud-client-id').value=state.client_id;
   el('cloud-redirect').textContent=state.redirect_uri;
   el('cloud-connect').disabled=!state.configured;
@@ -55,20 +55,20 @@ const CloudMedia=(()=>{
   }
   const assignments=state.shared_archives||{},count=Object.keys(assignments).length;
   el('cloud-shared-archive-status').textContent=count?
-    '기존 미디어팀 공유폴더 '+count+'/4개 연결 · 미연결 예배 업로드 차단 · 원본 OneDrive 연결 유지':
-    '미디어팀 공유 완료본 폴더 연결 전 · 원본 OneDrive 연결 유지';
+    '예배별 보관 폴더 '+count+'/4개 연결. 폴더가 연결된 예배만 업로드할 수 있습니다.':
+    '완료본을 올릴 미디어팀 공유 폴더를 선택하세요.';
   for(const [purpose,expected] of sharedDestinations){
    const chosen=assignments[purpose];
    el('cloud-shared-'+purpose+'-status').textContent=chosen?
      (chosen.reconnectRequired?'재연결 필요 · '+chosen.name+' · 공유 링크를 다시 붙여 넣어 주세요.':
-       '연결됨 · '+chosen.name+' · 이 폴더에 직접 보관'):
-     '미연결 · '+expected+' 공유폴더 링크를 연결하세요.';
+       '연결됨 · '+chosen.name+'에 보관'):
+     '미연결 · '+expected+' 폴더의 공유 링크를 입력하세요.';
    el('cloud-set-'+purpose).disabled=!state.connected;
    el('cloud-unset-'+purpose).hidden=!chosen;
   }
-  el('cloud-library-state').textContent=state.connected?(state.folders.source?'OneDrive · '+state.folders.source.name:'원본 폴더를 선택하세요.'):'OneDrive 연결 전 · 등록 곡은 서버에서 검색합니다.';
+  el('cloud-library-state').textContent=state.connected?(state.folders.source?'OneDrive · '+state.folders.source.name:'원본 폴더를 선택하세요.'):'OneDrive에 연결하기 전에는 자료실에 등록된 곡만 검색합니다.';
   el('cloud-library-search').disabled=!state.connected||!state.folders.source;
-  const storage=el('storage-status');if(storage)storage.textContent=state.connected?'OneDrive 연결됨 · 검수 후 제작 완료 표시하면 완료본 보관을 시도합니다.':'OneDrive 연결 전 · 완료본은 서버에 보존됩니다.';
+  const storage=el('storage-status');if(storage)storage.textContent=state.connected?'검수를 마치면 완료본을 OneDrive에 업로드합니다.':'OneDrive 연결 전입니다. 완료본은 서버에 보관됩니다.';
  }
  function folderError(message){
   const target=el('cloud-folder-error');
@@ -264,7 +264,7 @@ const CloudMedia=(()=>{
       controller?{signal:controller.signal}:{});
    if(!result.item?.id)throw Error('OneDrive 업로드 응답에서 파일 ID를 확인하지 못했습니다.');
    if(Object.keys(state.shared_archives||{}).length&&!result.verified)
-    throw Error('실제 공유폴더 파일 조회 확인이 없어서 보관 완료로 표시할 수 없습니다.');
+    throw Error('공유 폴더에서 파일을 확인하지 못했습니다. 보관 상태를 다시 확인하세요.');
    if(result.verified)setTargetLink(result.itemUrl,'업로드된 파일을 OneDrive에서 열기 ↗');
    const st=syncState(k);
    if(st.dirty||st.busy){
@@ -276,7 +276,7 @@ const CloudMedia=(()=>{
    }
    app.records[k]=result.work.data;st.revision=result.work.revision;render();
    status.textContent=result.verified?
-     'OneDrive 공유폴더에서 파일 실제 존재 확인 완료 · '+(result.target||'')+' · '+(result.item.name||'완료 파일'):
+     'OneDrive 공유 폴더에서 파일 확인 · '+(result.target||'')+' · '+(result.item.name||'완료 파일'):
      'OneDrive 보관 완료 응답 기록됨 · '+(result.item.name||'완료 파일')+' · 실제 위치 추가 확인 필요';
    msg('완료본을 OneDrive에 보관했습니다. 보관 자료에서 확인할 수 있습니다.');
    return result;
@@ -346,7 +346,7 @@ const CloudMedia=(()=>{
    const [svc,date]=key().split(':'),kind=app.output;
    button.disabled=true;
    setTargetLink(null);
-   status.textContent='OneDrive 기존 보관 기록과 실제 공유폴더의 파일 위치를 대조 중…';
+   status.textContent='보관 기록과 공유 폴더의 파일을 대조하는 중…';
    try{
     const params=new URLSearchParams({date,service:svc,kind});
     const result=await api('archive-verify?'+params.toString());
@@ -359,14 +359,14 @@ const CloudMedia=(()=>{
        ' · 실제 파일이 있는 것으로 확인되지 않았으므로 업로드 성공으로 간주하지 않습니다.';
     }
     msg(result.message);
-   }catch(e){status.textContent='실제 저장 위치 검증 실패 · '+e.message;msg(e.message);}
+   }catch(e){status.textContent='보관 위치 확인 실패 · '+e.message;msg(e.message);}
    finally{button.disabled=false;}
   };
   el('cloud-check-current').onclick=async()=>{
    const button=el('cloud-check-current'),status=el('storage-status');
    const [svc]=key().split(':'),kind=app.output;
    button.disabled=true;
-   status.textContent='OneDrive 저장 폴더의 읽기 접근을 점검 중… (파일을 업로드하지 않습니다.)';
+   status.textContent='OneDrive 저장 폴더를 열 수 있는지 확인하는 중…';
    try{
     const mode=svc==='friday'?(app.records[key()]?.fridayMode||'zoom'):'zoom';
     const date=key().split(':')[1];

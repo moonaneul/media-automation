@@ -1,5 +1,6 @@
 """UI regression: explicit song lookup, no auto-run whole-library imports."""
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,7 +14,10 @@ def test_one_drive_lookup_is_primary_and_advanced_import_is_collapsed():
     assert html.count('id="cloud-library-list"') == 1
     assert 'id="library-catalog-details"' in html
     assert 'id="cloud-library-tools"' in html
-    assert '<summary>전체 OneDrive 원본 연결 관리' in html
+    tools = html.split('id="cloud-library-tools"', 1)[1].split('</details>', 1)[0]
+    assert '<summary>OneDrive 원본 일괄 연결</summary>' in tools
+    assert '<button id="cloud-auto-connect">' in tools
+    assert not re.search(r'<details[^>]*id="cloud-library-tools"[^>]*\bopen\b', html)
     assert 'CloudMedia.autoConnect().catch' not in html
 
 
@@ -40,5 +44,5 @@ def test_production_navigation_hides_catalog_archive_but_preserves_song_source_l
     assert 'id="cloud-library-list"' in html
     assert 'id="library-catalog-details"' in html
     assert 'id="storage-advanced"' in html
-    assert '<button data-page="work" class="active">' in html
+    assert re.search(r'<button data-page="work"[^>]*aria-current="page"', html)
     assert '<button data-page="settings">' in html
