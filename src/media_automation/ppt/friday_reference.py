@@ -14,6 +14,38 @@ from .slide_merge import OpenXmlSlideMerger
 VERSION='friday-original-layout-readable-centered-v9-leader-center'
 
 
+def make_projection_text_explicit(slide):
+    """Keep the reference text visible in both PowerPoint and LibreOffice."""
+    for shape in slide.shapes:
+        if not shape.has_text_frame or not shape.text.strip() or shape.text.strip().isdigit():
+            continue
+        element = shape._element
+        placeholder = element.find('p:nvSpPr/p:nvPr/p:ph', element.nsmap)
+        if placeholder is not None and element.xpath('p:spPr/a:xfrm/a:ext'):
+            # Weekly content uses positioned template titles and footers as
+            # regular text. Retain layout defaults before detaching the field.
+            layout = shape._base_placeholder
+            if layout is not None and layout.has_text_frame:
+                body = element.txBody
+                inherited = layout._element.txBody
+                for key, value in inherited.bodyPr.attrib.items():
+                    if key not in body.bodyPr.attrib:
+                        body.bodyPr.set(key, value)
+                styles = body.find(qn('a:lstStyle'))
+                base_styles = inherited.find(qn('a:lstStyle'))
+                if styles is not None and base_styles is not None:
+                    for level in base_styles:
+                        if styles.find(level.tag) is None:
+                            styles.append(deepcopy(level))
+            placeholder.getparent().remove(placeholder)
+            element.nvSpPr.cNvSpPr.set('txBox', '1')
+        # Impress can hide the fill as well when importing a transparent
+        # character outline. Removing this invisible stroke preserves the ink.
+        for line in element.xpath('p:txBody//a:ln'):
+            if line.xpath('a:noFill|a:solidFill/*/a:alpha[@val="0"]'):
+                line.getparent().remove(line)
+
+
 def replace_paragraph(paragraph, text):
     # Retain paragraph and first-run formatting, including inherited styles.
     prototype=next(iter(paragraph.runs),None)
@@ -205,6 +237,7 @@ def apply_reference_layout(path, mapping, date, directory):
                 if role=='bible':
                     for j in (8,11):replace_paragraph(ps[j],wrap_title(ps[j].text,width=44))
                     airy_bible(target,ps)
+            make_projection_text_explicit(slide)
             tmp=Path(scratch)/'reference.pptx';ref.save(tmp)
             OpenXmlSlideMerger().insert_all(path,tmp,after_slide=page-1)
             deck=Presentation(path);element=deck.slides._sldIdLst[page];deck.part.drop_rel(element.rId);deck.slides._sldIdLst.remove(element);deck.save(path)

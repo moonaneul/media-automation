@@ -2,6 +2,29 @@ from pptx import Presentation
 from pptx.util import Inches,Pt
 from media_automation.ppt.friday_reference import replace_paragraph,replace_prayer
 
+def test_zoom_title_keeps_layout_style_and_visible_text_ink():
+    from lxml import etree
+    from pptx.oxml.ns import nsdecls
+    from pptx.oxml.xmlchemy import OxmlElement
+    from media_automation.ppt.friday_reference import make_projection_text_explicit
+
+    deck = Presentation()
+    slide = deck.slides.add_slide(deck.slide_layouts[0])
+    title = slide.shapes.title
+    title.text = '금요기도회'
+    title.left, title.top = Inches(1), Inches(2)
+    title.width, title.height = Inches(6), Inches(2)
+    layout_style = title._base_placeholder._element.txBody.xpath('a:lstStyle')[0]
+    level = OxmlElement('a:lvl1pPr')
+    level.set('algn', 'ctr')
+    layout_style.insert(0, level)
+    run = title.text_frame.paragraphs[0].runs[0]._r.get_or_add_rPr()
+    run.append(etree.fromstring(f'<a:ln {nsdecls("a")}><a:solidFill><a:srgbClr val="000000"><a:alpha val="0"/></a:srgbClr></a:solidFill></a:ln>'))
+    make_projection_text_explicit(slide)
+    assert not title._element.xpath('p:nvSpPr/p:nvPr/p:ph|p:txBody//a:ln')
+    assert title._element.xpath('p:txBody/a:lstStyle/a:lvl1pPr[@algn="ctr"]')
+    assert title.text == '금요기도회' and title.width == Inches(6)
+
 def test_prayer_body_has_one_marker_regardless_of_input_bullets():
     from media_automation.ppt.friday_reference import prayer_body_text
     expected='- 내 구주 예수를 더욱 사랑\n- 두 번째 기도'
