@@ -329,15 +329,14 @@ class Hosted:
         saved = client._request('POST', '/rest/v1/rpc/media_confirm_job', json={'p_id': job['id'],
             'p_file_id': body['file_id'], 'p_revision': body['revision'], 'p_catalog_revision': snapshot['catalog_revision']})
         current = client._current(saved)
-        if job['service'] == 'sunday':
-            try:
-                receipt = self.team_archive(client, job['day'], 'sunday', job['output'], publish=True,
-                                            expected_file_id=body['file_id'])
-            except (ValueError, WorkStoreUnavailable):
-                current['teamArchive'] = {'verified': False}
-            else:
-                current = {**receipt['work'], 'teamArchive': {
-                    'verified': True, 'target': receipt['target'], 'itemUrl': receipt['itemUrl']}}
+        try:
+            receipt = self.team_archive(client, job['day'], job['service'], job['output'], publish=True,
+                                        expected_file_id=body['file_id'])
+        except (ValueError, WorkStoreUnavailable):
+            current['teamArchive'] = {'verified': False}
+        else:
+            current = {**receipt['work'], 'teamArchive': {
+                'verified': True, 'target': receipt['target'], 'itemUrl': receipt['itemUrl']}}
         return handler.reply(200, current)
 
     def upload_start(self, client, member, body):
@@ -467,7 +466,7 @@ class Hosted:
                     raise ValueError('보관 중 입력이 변경되었습니다.')
                 record = upload_verified(self.cloud, path, folder, name, expected_sha256=source['digest'])
             item = self.cloud._find_exact_shared_file(folder, record['item_id'], name, source['size'])
-        if publish and service == 'sunday':
+        if publish:
             receipt = {'archiveStatus': 'uploaded', 'cloudVerified': True, 'cloudItem': public_item(item)}
             if any(output.get(key) != value for key, value in receipt.items()):
                 data = deepcopy(current['data'])

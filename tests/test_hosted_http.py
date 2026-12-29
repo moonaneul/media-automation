@@ -146,18 +146,23 @@ def test_generated_download_uses_chunked_transfer_and_preserves_exact_bytes(host
 
 
 @pytest.mark.parametrize('archive_succeeds', [True, False])
-@pytest.mark.parametrize(('output', 'endpoint', 'folder'), [('ppt', '/api/complete', '2026년'),
-                                                    ('pdf', '/api/complete-bulletin', '00.주보')])
-def test_sunday_review_publishes_in_the_same_request(hosted_app, monkeypatch, archive_succeeds, output, endpoint, folder):
+@pytest.mark.parametrize(('service', 'day', 'output', 'endpoint', 'folder'), [
+    ('sunday', '2026-10-11', 'ppt', '/api/complete', '2026년'),
+    ('sunday', '2026-10-11', 'pdf', '/api/complete-bulletin', '00.주보'),
+    ('wednesday', '2026-09-30', 'ppt', '/api/complete', '02.수요예배'),
+    ('friday', '2026-10-09', 'ppt', '/api/complete', '03.금요예배'),
+])
+def test_review_publishes_in_the_same_request(hosted_app, monkeypatch, archive_succeeds,
+                                             service, day, output, endpoint, folder):
     from pathlib import Path
     from media_automation.web.original.generation import render_configuration
 
     hosted, client, _, request = hosted_app
     cookie = login(request)
-    day, file_id = '2026-10-11', 'a' * 32
+    file_id = 'a' * 32
     data = {'fields': {}, 'outputs': {output: {'fileId': file_id}}}
     work = {'data': data, 'revision': 7}
-    client.artifact_job.return_value = {'id': 'job', 'day': day, 'service': 'sunday',
+    client.artifact_job.return_value = {'id': 'job', 'day': day, 'service': service,
                                         'output': output, 'result': {'report': {}}}
     client.snapshot.return_value = {'work': work, 'catalog_revision': 2}
     monkeypatch.setattr(hosted, 'with_results', lambda client, day, service, work: work)
@@ -171,15 +176,15 @@ def test_sunday_review_publishes_in_the_same_request(hosted_app, monkeypatch, ar
 
     monkeypatch.setattr('media_automation.cloud.http.download_verified', download)
 
-    def publish(client, date, service, kind, *, publish, expected_file_id):
+    def publish(client, date, selected_service, kind, *, publish, expected_file_id):
         assert client._request.call_args.args[1] == '/rest/v1/rpc/media_confirm_job'
-        assert (date, service, kind, publish, expected_file_id) == (day, 'sunday', output, True, file_id)
+        assert (date, selected_service, kind, publish, expected_file_id) == (day, service, output, True, file_id)
         if not archive_succeeds:
             raise ValueError('archive unavailable')
         return {'work': {**work, 'revision': 9}, 'target': folder, 'itemUrl': 'https://onedrive.live.com/'}
 
     monkeypatch.setattr(hosted, 'team_archive', publish)
-    status, content, _ = request(endpoint, {'date': day, 'service': 'sunday', 'file_id': file_id,
+    status, content, _ = request(endpoint, {'date': day, 'service': service, 'file_id': file_id,
                                                    'revision': 7, 'reviewed': True}, cookie)
     result = json.loads(content)
     assert status == 200 and result['teamArchive']['verified'] is archive_succeeds
