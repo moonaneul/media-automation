@@ -199,6 +199,31 @@ def test_bulletin_render_rejects_wrong_page_size(tmp_path):
     with pytest.raises(ValueError,match='landscape A4'):render_artifact(path,'pdf',{})
 
 
+def test_static_ppt_preview_discards_embedded_screen_media(tmp_path, monkeypatch):
+    import pymupdf
+    source = tmp_path / 'media.pptx'
+    source.write_bytes(b'original presentation')
+    def convert(path, pdf):
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((40, 40), 'Poster')
+            media = doc.get_new_xref()
+            doc.update_object(media, '<</Type /EmbeddedFile>>')
+            doc.update_stream(media, b'video payload')
+            screen = doc.get_new_xref()
+            doc.update_object(screen, f'<</Type /Annot /Subtype /Screen /Rect [0 0 100 100] /Data {media} 0 R>>')
+            doc.xref_set_key(page.xref, 'Annots', f'[{screen} 0 R]')
+            doc.save(pdf)
+        return 'libreoffice'
+    monkeypatch.setattr('media_automation.web.pptx_preview.convert_pptx', convert)
+    pdf, verification = render_artifact(source, 'ppt', {'slide_count': 1})
+    with pymupdf.open(pdf) as doc:
+        assert 'Poster' in doc[0].get_text() and not doc[0].annot_xrefs()
+        assert not any(doc.xref_get_key(i, 'Type') == ('name', '/EmbeddedFile')
+                       for i in range(1, doc.xref_length()))
+    assert source.read_bytes() == b'original presentation' and verification['rendered']
+
+
 def test_upload_capability_cannot_be_reused_by_another_member():
     key=Fernet.generate_key();sessions=SimpleNamespace(cipher=Fernet(key))
     hosted=Hosted(Mock(),sessions,Mock(),Mock(),Mock())

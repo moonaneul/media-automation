@@ -29,6 +29,21 @@ def render_artifact(path, output, result):
     from ..web.pptx_preview import convert_pptx
     pdf = path if output == 'pdf' else path.with_suffix('.preview.pdf')
     renderer = 'pdf' if output == 'pdf' else convert_pptx(path, pdf)
+    if output == 'ppt' and renderer == 'libreoffice':
+        # Impress exports the audio and videos again as PDF screen annotations.
+        # The web preview displays static pages. The playable originals stay in the PPTX.
+        static = pdf.with_suffix('.static.pdf')
+        with pymupdf.open(pdf) as doc:
+            removed = False
+            for page in doc:
+                for xref, annotation_type, _ in page.annot_xrefs():
+                    if annotation_type == pymupdf.PDF_ANNOT_SCREEN:
+                        page.delete_annot(page.load_annot(xref))
+                        removed = True
+            if removed:
+                doc.save(static, garbage=1)
+        if removed:
+            static.replace(pdf)
     with pymupdf.open(pdf) as doc:
         expected = 2 if output == 'pdf' else result['slide_count']
         if len(doc) != expected or not 0 < expected <= 500:
