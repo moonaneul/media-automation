@@ -3625,7 +3625,18 @@ $('complete').onclick=async()=>{
  const warning=missing.length?'\n\n연결하지 못한 악보·음원: '+missing.map(item=>reviewItemLabel(item)).join(', ')+'\n이 항목을 비워 둔 채 검수를 마칠까요?':'';
  if(!confirm('PPT 전체 화면·성경 본문·찬양·담당자를 확인했나요? 영상·음원이 있으면 실제 재생까지 확인해야 합니다.'+warning))return;
  const k=key(),selectedService=service,selectedDate=k.split(':')[1],fileId=o.fileId;await flushShared(k);const st=syncState(k);if(st.dirty||st.busy||st.conflict)return msg('저장 상태를 확인하세요.');
- try{const response=await fetch('/api/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:selectedDate,service:selectedService,revision:st.revision,file_id:fileId,reviewed:true,acknowledged_unresolved:acknowledged,confirmed_manual_reviews:manualReview})});const result=await response.json();if(!response.ok)throw Error(result.error);if(st.dirty||st.busy){if(!st.busy)st.revision=result.revision;persistDraft(k);return msg('완료 확인 중 입력이 바뀌었습니다. 저장 후 다시 제작하세요.');}records[k]=result.data;st.revision=result.revision;render();
+ try{const response=await fetch('/api/complete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date:selectedDate,service:selectedService,revision:st.revision,file_id:fileId,reviewed:true,acknowledged_unresolved:acknowledged,confirmed_manual_reviews:manualReview})});const result=await response.json();if(!response.ok)throw Error(result.error);if(result.teamArchive){
+  // A periodic read can be in flight while the server publishes the reviewed file.
+  if(st.busy)await new Promise(resolve=>(st.waiters??=[]).push(resolve));
+  if(!st.dirty&&!st.conflict&&result.revision>=st.revision){
+   records[k]=result.data;st.revision=result.revision;if(k===key())render();
+  }
+  if(k===key()&&record().outputs?.ppt?.fileId===fileId){
+   const notice=result.teamArchive.verified?'검수 완료 · OneDrive '+result.teamArchive.target+' 폴더에서 PPT를 확인했습니다.':'검수는 저장했습니다. OneDrive 보관을 확인하지 못했습니다. 보관 메뉴에서 파일 위치를 확인하세요.';
+   $('storage-status').textContent=notice;msg(notice);
+  }
+  return;
+ }if(st.dirty||st.busy){if(!st.busy)st.revision=result.revision;persistDraft(k);return msg('완료 확인 중 입력이 바뀌었습니다. 저장 후 다시 제작하세요.');}records[k]=result.data;st.revision=result.revision;render();
  if(previouslyComplete||previousCloudRecord)return msg('PPT 수동 검수 기록을 갱신했습니다. OneDrive에는 자동 재업로드하지 않았습니다. 실제 보관 여부는 아래에서 따로 확인하세요.');
  try{await CloudMedia.archiveCurrent(k,'ppt');}catch(e){msg('제작 완료는 저장됐습니다. OneDrive 보관 실패: '+e.message);}}catch(error){msg(error.message||'검수 확인 저장 실패');}
 };

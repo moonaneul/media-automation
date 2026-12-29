@@ -143,3 +143,42 @@ def test_generated_download_uses_chunked_transfer_and_preserves_exact_bytes(host
     assert headers['Transfer-Encoding']=='chunked'
     assert headers.get('Content-Length') is None
     assert headers['Connection']=='close'
+
+
+@pytest.mark.parametrize('archive_succeeds', [True, False])
+def test_sunday_review_publishes_the_reviewed_ppt_in_the_same_request(hosted_app, monkeypatch, archive_succeeds):
+    from pathlib import Path
+    from media_automation.web.original.generation import render_configuration
+
+    hosted, client, _, request = hosted_app
+    cookie = login(request)
+    day, file_id = '2026-10-11', 'a' * 32
+    data = {'fields': {}, 'outputs': {'ppt': {'fileId': file_id}}}
+    work = {'data': data, 'revision': 7}
+    client.artifact_job.return_value = {'id': 'job', 'day': day, 'service': 'sunday',
+                                        'output': 'ppt', 'result': {'report': {}}}
+    client.snapshot.return_value = {'work': work, 'catalog_revision': 2}
+    monkeypatch.setattr(hosted, 'with_results', lambda client, day, service, work: work)
+    client._current.side_effect = lambda value: value
+    client._request.return_value = {**work, 'revision': 8}
+
+    def download(cloud, record, target):
+        Path(target).write_text(json.dumps({'fields': {}, 'unresolved': [], 'catalog_revision': 2,
+                                            'render_configuration': render_configuration(data)}))
+        return target
+
+    monkeypatch.setattr('media_automation.cloud.http.download_verified', download)
+
+    def publish(client, date, service, kind, *, publish, expected_file_id):
+        assert client._request.call_args.args[1] == '/rest/v1/rpc/media_confirm_job'
+        assert (date, service, kind, publish, expected_file_id) == (day, 'sunday', 'ppt', True, file_id)
+        if not archive_succeeds:
+            raise ValueError('archive unavailable')
+        return {'work': {**work, 'revision': 9}, 'target': '2026년', 'itemUrl': 'https://onedrive.live.com/'}
+
+    monkeypatch.setattr(hosted, 'team_archive', publish)
+    status, content, _ = request('/api/complete', {'date': day, 'service': 'sunday', 'file_id': file_id,
+                                                   'revision': 7, 'reviewed': True}, cookie)
+    result = json.loads(content)
+    assert status == 200 and result['teamArchive']['verified'] is archive_succeeds
+    assert result['revision'] == (9 if archive_succeeds else 8)

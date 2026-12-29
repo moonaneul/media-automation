@@ -323,14 +323,22 @@ class Hosted:
             raise ValueError('자료·설정이 변경됐습니다. 다시 제작하세요.')
         if job['output'] == 'ppt' and report.get('render_configuration') != render_configuration(current['data']):
             raise ValueError('자료 선택이 변경됐습니다.')
-        data = deepcopy(current['data'])
-        output = data['outputs'][job['output']]
+        output = current['data']['outputs'][job['output']]
         if output.get('fileId') != body['file_id'] or output.get('changed'):
             raise ValueError('최신 제작 파일을 확인하세요.')
-        output.update(complete=True, changed=False, archiveStatus='uploaded')
         saved = client._request('POST', '/rest/v1/rpc/media_confirm_job', json={'p_id': job['id'],
             'p_file_id': body['file_id'], 'p_revision': body['revision'], 'p_catalog_revision': snapshot['catalog_revision']})
-        return handler.reply(200, client._current(saved))
+        current = client._current(saved)
+        if (job['service'], job['output']) == ('sunday', 'ppt'):
+            try:
+                receipt = self.team_archive(client, job['day'], 'sunday', 'ppt', publish=True,
+                                            expected_file_id=body['file_id'])
+            except (ValueError, WorkStoreUnavailable):
+                current['teamArchive'] = {'verified': False}
+            else:
+                current = {**receipt['work'], 'teamArchive': {
+                    'verified': True, 'target': receipt['target'], 'itemUrl': receipt['itemUrl']}}
+        return handler.reply(200, current)
 
     def upload_start(self, client, member, body):
         from urllib.parse import quote, urlsplit
@@ -418,12 +426,14 @@ class Hosted:
                 'typographyVersion':result.get('typography_version'),'layoutVersion':result.get('layout_version')}
         return current
 
-    def team_archive(self, client, day, service, kind, *, publish):
+    def team_archive(self, client, day, service, kind, *, publish, expected_file_id=None):
         from ..web.original.onedrive import public_item
         current = client.get(day, service)
         output = current['data'].get('outputs', {}).get(kind, {})
         if output.get('complete') is not True or output.get('changed'):
             raise ValueError('최신 파일 검수를 완료하세요.')
+        if expected_file_id is not None and output.get('fileId') != expected_file_id:
+            raise ValueError('검수 중 제작 파일이 변경되었습니다.')
         job = client.artifact_job(output['fileId'])
         result = job['result']
         if ((job['day'], job['service'], job['output']) != (day, service, kind)
@@ -453,8 +463,20 @@ class Hosted:
                         or (kind == 'ppt' and report.get('render_configuration') != render_configuration(current['data']))):
                     raise ValueError('입력 또는 원본이 변경되었습니다. 다시 제작하고 검수하세요.')
                 download_verified(self.cloud, source, path)
+                if client.get(day, service)['revision'] != current['revision']:
+                    raise ValueError('보관 중 입력이 변경되었습니다.')
                 record = upload_verified(self.cloud, path, folder, name, expected_sha256=source['digest'])
             item = self.cloud._find_exact_shared_file(folder, record['item_id'], name, source['size'])
+        if publish and (service, kind) == ('sunday', 'ppt'):
+            receipt = {'archiveStatus': 'uploaded', 'cloudVerified': True, 'cloudItem': public_item(item)}
+            if any(output.get(key) != value for key, value in receipt.items()):
+                data = deepcopy(current['data'])
+                data['outputs'][kind].update(receipt)
+                try:
+                    answer['work'] = client.save(day, service, current['revision'], data)
+                except RevisionConflict as conflict:
+                    # The verified file exists. Never overwrite a concurrent edit with its receipt.
+                    answer['work'] = conflict.current
         link = self.cloud._safe_onedrive_url(item.get('webUrl'))
         return {**answer, 'verified': True, 'item': public_item(item), 'itemUrl': link,
                 'already_archived': bool(matches)}
